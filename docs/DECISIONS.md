@@ -117,3 +117,20 @@ no certificate; ATS blocks it, and only `localhost` is exempt by default.
 for a general-purpose client. This app has exactly one endpoint, chosen by the
 user, and no other network traffic. The alternative — per-domain exceptions —
 cannot work with a user-configurable host.
+
+## 0012 — Wake Chromium's accessibility tree, then retry briefly
+
+**Context.** Chromium and Electron (Chrome, T3 Code) leave their web-content
+accessibility tree dormant until an assistive client touches the application
+element. The first selection after an idle period therefore reads
+`kAXErrorNoValue`, even though the app is Accessibility-trusted and the text is
+visibly selected.
+
+**Decision.** When a read finds no focused element, ask the focused application
+for its role once (that is what wakes the tree), then retry from the mouse
+monitor for up to ~0.5 s. Retries are cancelled by the next click.
+
+**Trade.** A selection in a cold Electron app can take a few hundred
+milliseconds to appear; warm apps and native apps read on the first attempt.
+The alternative — requiring the clipboard fallback — sends a synthetic ⌘C and
+mutates the pasteboard, which is why it stays opt-in.

@@ -35,9 +35,7 @@ struct PanelView: View {
             }
         )
         .onPreferenceChange(PanelHeightKey.self) { height in
-            guard abs(height - model.contentHeight) > 0.5 else { return }
-            model.contentHeight = height
-            model.requestResize?()
+            model.measure(height: height)
         }
         .animation(.smooth(duration: 0.18), value: model.hasResult)
     }
