@@ -101,7 +101,8 @@ compose.yaml            gateway (+ optional models / tts / prometheus profiles)
 compose.gpu.yaml        GPU override for llama.cpp
 gateway/                FastAPI service: adapters, prompts, streaming, metrics
 mac/                    SwiftPM app: selection, panel, settings
-scripts/                deploy, rollback, smoke, wait-ready, fetch-model, pin, app bundling, uitest
+tts/                    Kokoro TTS wrapper (OpenAI speech shape, Chinese G2P)
+scripts/                deploy, rollback, smoke, wait-ready, fetch-model, pin, docs-check, app bundling, uitest
 observability/          Prometheus scrape config
 docs/                   architecture, runbook, decisions
 ```
@@ -110,7 +111,8 @@ docs/                   architecture, runbook, decisions
 
 | Command | Does |
 |---|---|
-| `make check` | lint + tests (what CI should run) |
+| `make check` | lint + tests + docs-check (what CI should run) |
+| `make docs-check` | assert README/docs claims (paths, ports, routes, make targets, env vars) against the tree; read-only | |
 | `make up-models` | start gateway + model server, wait for readiness |
 | `make deploy` | build an image tagged with the git revision, deploy, smoke-test, rotate rollback state |
 | `make rollback` | return to the previous image and verify it |

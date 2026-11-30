@@ -121,6 +121,7 @@ Chinese requests failed with `language "zh" is not supported`.
 make uitest        # build + install + self-driving UI test, exits non-zero on failure
 make selftest      # headless: health → capabilities → streaming translate → OK
 make smoke         # the gateway's HTTP contract, from the host running it
+make docs-check    # README/docs claims (paths, ports, routes, make targets, env vars) vs the tree
 ```
 
 `make uitest` needs the app's configured gateway to be reachable, because it
