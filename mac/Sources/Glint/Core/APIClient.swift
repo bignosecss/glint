@@ -29,6 +29,11 @@ struct APIClient: Sendable {
         config.timeoutIntervalForRequest = 120
         config.timeoutIntervalForResource = 180
         config.waitsForConnectivity = false
+        // The gateway is a private address (Tailscale or LAN). A system HTTP
+        // proxy can resolve neither its MagicDNS name nor the CGNAT range and
+        // answers 502, so this session connects directly instead of inheriting
+        // the proxy. Only gateway traffic uses it; nothing else is affected.
+        config.connectionProxyDictionary = [:]
         config.httpAdditionalHeaders = ["User-Agent": "Glint/0.1 (macOS)"]
         return URLSession(configuration: config)
     }
