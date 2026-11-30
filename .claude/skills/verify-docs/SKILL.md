@@ -51,7 +51,14 @@ named in docs exist; every `GLINT_*` named in docs is a real knob and every
 knob declared in `.env.example` is read by config, compose or a script;
 `glint_*` metric names appear in gateway source; the wire contract's request
 fields and SSE event names appear in gateway source; error codes quoted in
-docs/ARCHITECTURE.md appear in gateway source.
+docs/ARCHITECTURE.md appear in gateway source; quoted http defaults in
+`gateway/app/config.py` appear verbatim (host, port and path; compose comment
+lines excluded) in compose.yaml or compose.gpu.yaml; count claims of
+"N event types" and "N profiles" match streaming.py and compose.yaml across
+case, spelled or digit numbers 1–19, singular/plural and "types of events"
+phrasings, in README, the two docs/ pages and any other `docs/*.md` except
+DECISIONS.md; any docs line mentioning a stall plus an N ms figure matches
+the `heartbeat.maxGap` constant in `mac/Sources/Glint/Core/UITest.swift`.
 
 ## Known blind spots
 
@@ -64,10 +71,13 @@ docs/ARCHITECTURE.md appear in gateway source.
   2–3 GB model weights, "2–3 s per sentence" latency claims: the script
   checks none of these. If your change moves one, re-measure or reword —
   that is a human/agent judgment, not a script assertion.
-- **config.py vs compose.yaml.** The script does not cross-check
-  `gateway/app/config.py` defaults against compose.yaml; the known
-  `tts_base_url: 8880` mismatch is a product gap tracked in
-  docs/audit/doc-drift.md, and fixing it is out of scope for docs.
+- **config.py vs compose.yaml — quoted URLs only.** The script requires each
+  quoted http default in `config.py` to appear verbatim in a compose file
+  (comment lines excluded), and checks nothing else: non-URL defaults, values
+  set only in scripts, and whether a host actually resolves from inside a
+  container are still human judgment. The TTS case (`tts_base_url`,
+  host-networked tts) is decided at startup in `build_tts` now, so a wrong
+  guess fails loudly instead of drifting silently.
 - **Port claims only where they look like ports.** `:NNNN` is only checked on
   lines with `http://` or in the README diagram. A stale port written as bare
   prose ("runs on 8880") passes. Write ports in http URLs or the diagram.
@@ -82,11 +92,17 @@ docs/ARCHITECTURE.md appear in gateway source.
 - **Wire fields are presence-checked.** A field that exists in
   schemas.py but with changed semantics or type still passes.
 - **Behavioral prose is unchecked.** Hot keys, panel labels (翻译 / 解释 /
-  朗读 / 修正), "stalls for more than 350 ms", clipboard-restore promises,
-  ATS/Info.plist keys: none are verified. Human review.
-- **Counts and cardinalities.** "three event types", "two audio paths",
-  "four images": the script checks names, never counts. A wrong count
-  passes even when every named item is real.
+  朗读 / 修正), clipboard-restore promises, ATS/Info.plist keys: none are
+  verified. Human review. The 350 ms stall threshold is the exception — it is
+  matched against UITest.swift, but only on lines containing "stall" and a
+  `NNN ms` figure; a paraphrase ("within 0.35 s") is not caught.
+- **Counts and cardinalities beyond the two checked sets.** "N event types"
+  and "N profiles" are checked against streaming.py and compose.yaml in
+  README and `docs/*.md`. DECISIONS.md and dated audits are excluded as
+  historical, and every other counted claim ("two audio paths", "four
+  images", panel button counts) is unchecked: a wrong count passes even when
+  every named item is real. If a counted claim keeps drifting, add the set to
+  the script's count table instead of writing a reminder.
 - **Adversarial mutation testing is incomplete.** A read-only reviewer (Auditor
   A, fresh context, judged from this skill alone) agreed with the script's
   real coverage on all 15 probe claims. The reverse auditor (Auditor B), who

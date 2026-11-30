@@ -76,7 +76,10 @@ uitest: ## Drive the real UI through Accessibility (macOS + permission); fails o
 selftest: app ## Headless end-to-end check against the configured gateway (needs one running, e.g. make dev)
 	./build/Glint.app/Contents/MacOS/Glint --selftest
 
-clean: ## Remove build output and caches
-	rm -rf build state/current.env state/previous.env
+clean: ## Remove build output and caches (rollback state kept unless CLEAN_STATE=1)
+	rm -rf build
 	rm -rf gateway/.venv gateway/.pytest_cache gateway/.ruff_cache
 	rm -rf mac/.build
+	# state/current.env and state/previous.env are the rollback point
+	# make rollback needs, so they survive by default; CLEAN_STATE=1 opts in.
+	if [ "$$CLEAN_STATE" = "1" ]; then rm -f state/current.env state/previous.env; fi

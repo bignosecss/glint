@@ -23,7 +23,12 @@ services:
     environment:
       # Service names, not host ports: the gateway talks over the compose network.
       GLINT_LLM_BASE_URL: http://llama:8080/v1
-      GLINT_TTS_BASE_URL: ${GLINT_TTS_BASE_URL:-http://tts:8000/v1}
+      # tts runs on the host network (--profile tts), so the service name
+      # "tts" never resolves here. The address comes from .env; the old
+      # unreachable default (http://tts:8000/v1) is gone, so an empty value
+      # with tts_mode=openai makes the gateway refuse to start and name the
+      # variable, instead of failing at request time.
+      GLINT_TTS_BASE_URL: ${GLINT_TTS_BASE_URL:-}
       # Set by deploy.sh via state/current.env, so /version names the build
       # that is actually running and rollback can be checked against it.
       GLINT_GIT_SHA: ${GLINT_REV:-dev}

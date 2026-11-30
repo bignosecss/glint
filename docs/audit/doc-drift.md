@@ -49,3 +49,17 @@ no backing), `unverifiable` (cannot be checked in this environment).
 - (fixed in this audit) `docs/RUNBOOK.md` showed `make deploy --ref 2026-11`,
   which make rejects; the flag belongs to `./scripts/deploy.sh` (deploy.sh:20).
   Now documented correctly.
+
+## Update — same day, second pass
+
+The product gaps above were closed on branch t3/4dfa75a1 (commits
+"Make the TTS address explicit…", "Keep the rollback state out of make
+clean", "Give docs-check the drift classes the audit found"): no default
+`GLINT_TTS_BASE_URL` remains anywhere — an unset address with
+`GLINT_TTS_MODE=openai` fails at startup and names the knob; compose no
+longer points the gateway at the unresolvable service name; `.env.example`
+and docs/RUNBOOK.md tell the reader how to find the real bridge address
+instead of assuming 172.18.0.1; `make clean` no longer deletes the rollback
+state without CLEAN_STATE=1; and docs-check now asserts config-default URLs
+against compose wiring, spelled-number count claims, and the README stall
+threshold against UITest.swift.

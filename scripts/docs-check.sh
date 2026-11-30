@@ -13,6 +13,9 @@
 #   env vars            GLINT_* named in docs exist in compose/config/.env/scripts
 #   wire contract       request fields and SSE event names appear in gateway source
 #   error codes         codes quoted in docs/ARCHITECTURE.md appear in gateway source
+#   config defaults     http literal defaults in config.py are compose-wired addresses
+#   count claims        "N event types" / "N profiles" in docs match the tree
+#   stall threshold     README's "more than N ms" matches UITest.swift's constant
 #
 # What it deliberately does not check: rationale, history, benchmarks, and
 # DECISIONS.md prose (see .claude/skills/verify-docs/SKILL.md).
@@ -309,6 +312,75 @@ $var"*) ;;
     ;;
   esac
 done < <(grep -hoE 'GLINT_[A-Za-z0-9_]+' .env.example | sort -u)
+
+# ── config.py default URLs must be wired in compose ─────────────────────────
+# A made-up default (the original http://tts:8880/v1) pointed every non-Docker
+# start at an address nothing serves. Each quoted http default in config.py
+# must appear verbatim (host, port and path, trailing slash ignored) in a
+# compose file's non-comment lines, or have no default at all.
+compose_url_list=$(grep -hE '^[^#]*http://' compose.yaml compose.gpu.yaml \
+  | grep -oE 'http://[A-Za-z0-9_.:-]+(/[^"[:space:]]*)?' | sed 's:/*$::' | sort -u)
+while IFS= read -r ref; do
+  line=${ref%%:*}; text=${ref#*:}
+  url=$(printf '%s' "$text" | grep -oiE '"http://[A-Za-z0-9_.:-]+(/[^"]*)?' | head -1 | tr -d '"')
+  [ -z "$url" ] && continue
+  norm=$(printf '%s' "$url" | sed 's:/*$::')
+  wired=0
+  while IFS= read -r u; do
+    [ "$u" = "$norm" ] && wired=1
+  done <<<"$compose_url_list"
+  [ "$wired" = "1" ] || \
+    say_fail "gateway/app/config.py:$line" "default \`$url\` is not an address compose wires" \
+      "compose wires: $(printf '%s' "$compose_url_list" | tr '\n' ' '). Fix gateway/app/config.py line $line to a compose-wired address, or drop the default so an unset knob fails at startup instead"
+done < <(grep -nE '"http://[A-Za-z0-9_.:-]+' gateway/app/config.py)
+
+# ── count claims: spelled numbers before sets the tree counts ───────────────
+# "three event types" drifted once; names are checked elsewhere, counts were
+# not. Checked sets: SSE event types (streaming.py) and compose profiles.
+# Matching is case-insensitive and covers singular/plural and "types of
+# events" phrasings; DECISIONS.md and dated audits are historical and skipped.
+event_type_count=$(grep -oE '"type": "[a-z]+"' gateway/app/core/streaming.py | sort -u | wc -l | tr -d ' ')
+profile_count=$(grep -hoE 'profiles: \["[a-z]+"\]' compose.yaml compose.gpu.yaml | sort -u | wc -l | tr -d ' ')
+num_to_int() { case "$1" in one) echo 1 ;; two) echo 2 ;; three) echo 3 ;; four) echo 4 ;; five) echo 5 ;; six) echo 6 ;; seven) echo 7 ;; eight) echo 8 ;; nine) echo 9 ;; ten) echo 10 ;; 1[0-9] | [1-9]) echo "$1" ;; esac; }
+count_docs=("${DOCS[@]}")
+for f in docs/*.md; do
+  [ "$f" = "docs/DECISIONS.md" ] && continue
+  case " ${DOCS[*]} " in *" $f "*) continue ;; esac
+  count_docs+=("$f")
+done
+while IFS= read -r ref; do
+  file=${ref%%:*}; rest=${ref#*:}; line=${rest%%:*}; text=${rest#*:}
+  while IFS= read -r phrase; do
+    lower=$(printf '%s' "$phrase" | tr '[:upper:]' '[:lower:]')
+    num=$(printf '%s' "$lower" | awk '{print $1}')
+    want=$(num_to_int "$num")
+    [ -z "$want" ] && continue
+    case "$lower" in
+      *event*) count=$event_type_count; src="gateway/app/core/streaming.py emits" ;;
+      *profile*) count=$profile_count; src="compose.yaml defines" ;;
+      *) continue ;;
+    esac
+    [ "$want" = "$count" ] || \
+      say_fail "$file:$line" "\`$phrase\` claims $want, but $src $count" \
+        "fix $file line $line to the real count ($count), or add the missing item in the source first"
+  done <<<"$(printf '%s' "$text" | grep -oiE '(one|two|three|four|five|six|seven|eight|nine|ten|1[0-9]|[1-9]) (event types?|types? of events|profiles?)')"
+done < <(grep -niE '(one|two|three|four|five|six|seven|eight|nine|ten|1[0-9]|[1-9]) (event types?|types? of events|profiles?)' "${count_docs[@]}")
+
+# ── docs' stall threshold must match UITest.swift ───────────────────────────
+# Any doc line about a stall quoting an N ms limit mirrors the 0.35 constant
+# in mac/Sources/Glint/Core/UITest.swift; either side changing must fail.
+while IFS= read -r ref; do
+  file=${ref%%:*}; rest=${ref#*:}; line=${rest%%:*}; text=${rest#*:}
+  while IFS= read -r ms; do
+    [ -z "$ms" ] && continue
+    secs=$(awk "BEGIN{printf \"%.2g\", $ms/1000}")
+    # Anchored to the real assertion, not any 0.35 in the file (UITest.swift
+    # also holds unrelated 0.4 constants that would swallow a bare match).
+    grep -qE "maxGap < ${secs}([^0-9]|$)" mac/Sources/Glint/Core/UITest.swift || \
+      say_fail "$file:$line" "this line claims a $ms ms stall threshold, but UITest.swift's heartbeat.maxGap has no $secs" \
+        "fix $file line $line to match mac/Sources/Glint/Core/UITest.swift (heartbeat.maxGap), or change the constant and the docs together"
+  done < <(printf '%s' "$text" | grep -oiE '[0-9]+[[:space:]]*ms' | grep -oE '[0-9]+')
+done < <(grep -niE 'stall' "${count_docs[@]}" | grep -iE '[0-9]+[[:space:]]*ms')
 
 # ── verdict ─────────────────────────────────────────────────────────────────
 if [ "$fail" -eq 0 ]; then

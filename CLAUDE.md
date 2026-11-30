@@ -94,8 +94,10 @@ When you change one side, move the others in the same commit:
   with the run id formatted as in the skill (`$(date +%Y%m%dT%H%M%S)-$$`):
   command output, `/tmp/glint-uitest.json` report, one-line outcome. No proof
   directory, no "verified" claim.
-- `make clean` also deletes `state/current.env` and `state/previous.env`; do
-  not run it during a proof run and never on the homelab (see Prohibitions).
+- `make clean` keeps `state/current.env` and `state/previous.env` (the rollback
+  state `make rollback` depends on); set `CLEAN_STATE=1` to remove them too.
+  Do not run `make clean` during a proof run and never on the homelab (see
+  Prohibitions).
 
 ## Docs discipline
 
@@ -107,7 +109,7 @@ When you change one side, move the others in the same commit:
   or a doc-named script. docs-check does not read CLAUDE.md, so this file's own
   target and path references are kept true by hand (cold-start audit).
 - New decisions are appended to docs/DECISIONS.md with the next unused number
-  (0013 at the time of writing). Never rewrite a historical entry; add a dated
+  (0015 at the time of writing). Never rewrite a historical entry; add a dated
   update note (see the 2026-11-30 note at its end).
 - Before writing docs, run `make docs-check` and read
   `.claude/skills/verify-docs/SKILL.md` for its blind spots (it cannot check
@@ -141,9 +143,9 @@ When you change one side, move the others in the same commit:
   why in the change description — signature changes silently revoke the
   Accessibility grant.
 - Do not run `make clean` during a verification run, and never on the homelab:
-  it deletes `build/`, `mac/.build/`, `gateway/.venv` and the caches, plus
-  `state/current.env` and `state/previous.env` — the rollback state
-  `make rollback` depends on.
+  it deletes `build/`, `mac/.build/`, `gateway/.venv` and the caches. It keeps
+  `state/current.env` and `state/previous.env` unless `CLEAN_STATE=1` is set —
+  those two are the rollback state `make rollback` depends on.
 
 ## Rule → enforcement
 
@@ -153,6 +155,11 @@ When you change one side, move the others in the same commit:
 | Lint + gateway tests green | `make check` (lint, test) and CI |
 | Docs updated with behaviour | docs-check for mechanical claims; human review for prose |
 | CLAUDE.md references stay true | manual cold-start audit (docs-check does not scan it) |
+| Config default URLs are addresses compose wires | docs-check config-default check; an unset `GLINT_TTS_BASE_URL` with `tts_mode=openai` refuses to start (`gateway/tests`) |
+| Count claims in docs ("N event types", "N profiles") | docs-check count check; other counted sets are judgment calls |
+| README stall threshold matches UITest.swift | docs-check threshold check |
+| Rollback state survives `make clean` | the Makefile itself: `state/` removed only with `CLEAN_STATE=1`; no automated gate |
+| Pin skips are printed, not silent | no automated gate — judgment call (the script header and its skip line state it) |
 | Panel/UI behaviour intact | `make uitest` (a main-thread gap of 350 ms or more fails it) |
 | App↔gateway path intact | `make selftest`; gateway contract also `make smoke` |
 | Nothing gitignored is committed | git + reviewer; no automated gate |
