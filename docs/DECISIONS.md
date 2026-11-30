@@ -190,3 +190,22 @@ CLAUDE.md grows instructions of its own.
 **Trade.** Claude Code pays one import hop. A harness that neither reads
 AGENTS.md nor follows the symlink still needs its own path wired to
 `.agents/skills/`.
+
+## 0016 — The app bypasses the system proxy for gateway requests
+
+**Context.** `URLSession` inherits the macOS system proxy, while `curl` and a
+browser exception list do not always agree with it. On a Mac with a global
+HTTP/SOCKS proxy (Clash, Surge and similar), the proxy received the gateway's
+Tailscale MagicDNS name, could not resolve it, and answered 502 — so the panel
+showed 连不上 for a gateway that `curl http://homelab:8787/readyz` reached with
+200. The app looked broken; the gateway was healthy.
+
+**Decision.** The `APIClient` session sets `connectionProxyDictionary = [:]`,
+so every gateway request connects directly over Tailscale or the LAN and never
+goes through a system proxy.
+
+**Trade.** A gateway that is only reachable through a proxy would no longer be
+used. That case is not supported: the app has one user-chosen private endpoint
+and no other network traffic, and the decision mirrors 0011's single-endpoint
+reasoning. Adding a proxy override later means adding a setting, not a silent
+fallback.

@@ -158,7 +158,12 @@ reading.
 
 **"服务器地址无效" or connection errors.** `curl http://<host>:8787/readyz` from
 the Mac. If that fails, check `GLINT_BIND` and the Tailscale route. If it
-returns 503, the model is still loading — `docker compose logs llama`.
+returns 503, the model is still loading — `docker compose logs llama`. If
+`curl` succeeds but the app shows 连不上, you are likely running a build older
+than DECISIONS 0016: an app build made before then inherits the macOS system
+proxy, which can fail to resolve the gateway's Tailscale MagicDNS name and
+answer 502. Rebuild with `make app` and reinstall; current builds bypass the
+system proxy on purpose.
 
 **Translation is a stub prefix.** `GLINT_LLM_PROVIDER` is still `stub`. Set it to
 `llamacpp` and restart the gateway.
