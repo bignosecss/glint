@@ -3,8 +3,13 @@
 # it only issues short, cheap requests.
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[[ -f "$ROOT/.env" ]] && { set -a; source "$ROOT/.env"; set +a; }
+
 PORT="${GLINT_PORT:-8787}"
-BASE="http://127.0.0.1:${PORT}"
+HOST="${GLINT_PROBE_HOST:-${GLINT_BIND:-127.0.0.1}}"
+[[ "$HOST" == "0.0.0.0" ]] && HOST=127.0.0.1
+BASE="http://${HOST}:${PORT}"
 
 # bash 3.2 (macOS) treats an empty array as unbound under `set -u`, so wrap it.
 gw() {
