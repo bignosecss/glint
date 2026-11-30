@@ -38,9 +38,27 @@ enum UITest {
         // 2. Speak the selection (no model involved).
         if let hit = await pressWhenReady("朗读") {
             check("pressed 朗读", true, hit)
+            // `speak()` sets `preparing` synchronously, before any await, so
+            // the press is acknowledged even while the first audio is still
+            // in flight.
+            check(
+                "press acknowledges before audio",
+                model.speech.phase != .idle,
+                "phase=\(model.speech.phase)"
+            )
             await settle(1.6)
             check("speech started", model.speech.isSpeaking, "isSpeaking=\(model.speech.isSpeaking)")
+            check(
+                "speaking phase while audio plays",
+                model.speech.phase == .speaking,
+                "phase=\(model.speech.phase)"
+            )
             model.stopSpeaking()
+            check(
+                "stop returns speech to idle",
+                model.speech.phase == .idle,
+                "phase=\(model.speech.phase)"
+            )
             check("panel survives 朗读", panel.isVisible, "hasResult=\(model.hasResult)")
         } else {
             check("pressed 朗读", false, "button not found")

@@ -6,6 +6,7 @@ struct PanelView: View {
     var settings: AppSettings
 
     @StateObject private var layout = PanelLayout()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -50,15 +51,7 @@ struct PanelView: View {
                 actionButton(action)
             }
 
-            Button {
-                model.speakSelection()
-            } label: {
-                Label("朗读", systemImage: "speaker.wave.2")
-                    .labelStyle(.titleAndIcon)
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .buttonStyle(.glass)
-            .help("朗读选中的文字")
+            speechButton
 
             actionButton(.rewrite)
 
@@ -80,6 +73,58 @@ struct PanelView: View {
         }
         .buttonStyle(.glass)
         .help("\(action.title)选中的文字")
+    }
+
+    /// Speaks the selection, or stops whatever is playing. The label and icon
+    /// follow `SpeechService.Phase`, so a slow server request shows progress
+    /// and a playing utterance can be stopped.
+    private var speechButton: some View {
+        Button {
+            if model.speech.phase == .idle {
+                model.speakSelection()
+            } else {
+                model.stopSpeaking()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                SpeechGlyph(phase: model.speech.phase)
+                Text(speechTitle)
+                    .contentTransition(.interpolate)
+            }
+            .font(.system(size: 12, weight: .medium))
+        }
+        .buttonStyle(.glass)
+        .help(model.speech.phase == .idle ? "朗读选中的文字" : "停止朗读")
+        .accessibilityLabel(speechTitle)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: model.speech.phase)
+    }
+
+    /// The result header's icon-only twin of `speechButton`.
+    private var speechIconButton: some View {
+        Button {
+            if model.speech.phase == .idle {
+                model.speakResult()
+            } else {
+                model.stopSpeaking()
+            }
+        } label: {
+            SpeechGlyph(phase: model.speech.phase)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .font(.system(size: 11, weight: .semibold))
+        .help(model.speech.phase == .idle ? "朗读" : "停止朗读")
+        .accessibilityLabel(speechTitle)
+        .opacity(0.9)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: model.speech.phase)
+    }
+
+    /// Any non-idle phase means a click cancels, so the label says so from
+    /// the moment the press is acknowledged — not only once audio starts.
+    private var speechTitle: String {
+        model.speech.phase == .idle ? "朗读" : "停止"
     }
 
     // MARK: - Result
@@ -116,9 +161,7 @@ struct PanelView: View {
                 GlassIconButton(symbol: "arrow.uturn.backward", help: "替换选中的文字") {
                     model.replace()
                 }
-                GlassIconButton(symbol: "speaker.wave.2", help: "朗读") {
-                    model.speakResult()
-                }
+                speechIconButton
                 GlassIconButton(symbol: "arrow.clockwise", help: "重新生成") {
                     model.retry()
                 }
@@ -174,8 +217,7 @@ struct PanelView: View {
     }
 }
 
-/// Small, round glass control. `contentTransition` keeps the icon swap tidy
-/// when speech starts or stops.
+/// Small, round glass control for the result header's secondary actions.
 struct GlassIconButton: View {
     let symbol: String
     let help: String
@@ -193,6 +235,63 @@ struct GlassIconButton: View {
         .help(help)
         .opacity(0.9)
     }
+}
+
+/// The speak control's icon slot. It acknowledges a press before any audio
+/// exists: a spinner appears only if the wait outlives a short delay, so a
+/// fast local voice does not flash one. While audio plays it uses the
+/// system's own "speaking" symbol, animated by `variableColor`.
+private struct SpeechGlyph: View {
+    let phase: SpeechService.Phase
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var state = SpeechGlyphState()
+
+    var body: some View {
+        Group {
+            if state.spinnerVisible {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.7)
+            } else {
+                Image(systemName: symbol)
+                    .contentTransition(iconTransition)
+                    .symbolEffect(
+                        .variableColor.iterative,
+                        isActive: phase == .speaking && !reduceMotion
+                    )
+            }
+        }
+        .frame(width: 16, height: 16)
+        .task(id: phase) {
+            state.spinnerVisible = false
+            guard phase == .preparing else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+            } catch {
+                return
+            }
+            state.spinnerVisible = true
+        }
+    }
+
+    private var symbol: String {
+        switch phase {
+        case .idle, .preparing: "speaker.wave.2"
+        case .speaking: "speaker.wave.3.fill"
+        }
+    }
+
+    private var iconTransition: ContentTransition {
+        reduceMotion ? .identity : .symbolEffect(.replace)
+    }
+}
+
+/// Local view state kept in an ObservableObject because the SwiftUI `@State`
+/// macro is unavailable with a Command Line Tools-only toolchain.
+@MainActor
+private final class SpeechGlyphState: ObservableObject {
+    @Published var spinnerVisible = false
 }
 
 /// Local view state kept in an ObservableObject because the SwiftUI `@State`
