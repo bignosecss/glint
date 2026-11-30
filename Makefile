@@ -9,14 +9,14 @@ PORT ?= 8787
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-dev: ## Run the gateway locally with the stub model (no GPU, no weights)
+dev: ## Run the gateway locally on 127.0.0.1:8787 with the stub LLM (uv only, no GPU, no weights, no Docker)
 	GLINT_LLM_PROVIDER=stub GLINT_TTS_MODE=none $(PY) run uvicorn app.main:create_app \
 	--factory --host 127.0.0.1 --port $(PORT) --reload
 
-test: ## Run the gateway test suite
+test: ## Run the gateway pytest suite (uv, seconds)
 	$(PY) run pytest -q
 
-lint: ## Lint and format-check the gateway
+lint: ## Lint and format-check the gateway with ruff
 	$(PY) run ruff check .
 	$(PY) run ruff format --check .
 
@@ -29,11 +29,11 @@ check: lint test docs-check ## Everything CI would run
 docs-check: ## Assert checkable doc claims against the tree (read-only)
 	./scripts/docs-check.sh
 
-up: ## Start the gateway only
+up: ## Start the gateway only (Docker + .env; homelab or any Docker host)
 	docker compose up -d gateway
 	./scripts/wait-ready.sh 60
 
-up-models: ## Start gateway + model server (CPU)
+up-models: ## Start gateway + model server (Docker, .env, model downloaded via make model)
 	docker compose --profile models up -d
 	./scripts/wait-ready.sh 180
 
@@ -43,19 +43,19 @@ down: ## Stop the stack
 logs: ## Tail all logs
 	docker compose logs -f --tail=50
 
-deploy: ## Build, deploy, smoke-test, rotate rollback state
+deploy: ## Build, deploy, smoke-test, rotate rollback state (homelab: Docker + .env)
 	./scripts/deploy.sh
 
-rollback: ## Return to the previously deployed image
+rollback: ## Return to the previously deployed image (needs a prior make deploy)
 	./scripts/rollback.sh
 
-smoke: ## Check a running gateway against the contract
+smoke: ## Check a running gateway against the contract (make dev is enough locally)
 	./scripts/smoke.sh
 
 pin: ## Resolve image tags to digests in state/pinned.env
 	./scripts/pin-images.sh
 
-model: ## Download the GGUF into ./models
+model: ## Download the GGUF into ./models (homelab or any HF-accessible machine)
 	./scripts/fetch-model.sh
 
 app: ## Build Glint.app (release, ad-hoc signed)
@@ -70,10 +70,10 @@ install: app ## Copy Glint.app into ~/Applications
 app-run: app ## Build and launch the panel in demo mode
 	open -a "$(CURDIR)/build/Glint.app" --args --panel-demo
 
-uitest: ## Drive the real UI through Accessibility; fails on stalls or broken actions
+uitest: ## Drive the real UI through Accessibility (macOS + permission); fails on stalls or broken actions
 	./scripts/uitest.sh
 
-selftest: app ## Headless end-to-end check against the configured gateway
+selftest: app ## Headless end-to-end check against the configured gateway (needs one running, e.g. make dev)
 	./build/Glint.app/Contents/MacOS/Glint --selftest
 
 clean: ## Remove build output and caches
