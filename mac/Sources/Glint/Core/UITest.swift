@@ -181,13 +181,21 @@ enum UITest {
 
         // 9. The mouse path. A stray mouse-up is enough: the monitor only needs
         // the event to fire, then it reads the focused element's selection.
-        document.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        fixture.setSelectedRange(NSRange(location: 4, length: 15))
-        await settle(0.5)
-        postMouseUp(inWindow: document)
-        let mouseOpened = await waitUntil(4) { panel.isVisible }
-        check("mouse-up on a selection opens the toolbar", mouseOpened)
+        var mouseOpened = false
+        var attempts = 0
+        for _ in 0..<3 where !mouseOpened {
+            attempts += 1
+            document.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            fixture.setSelectedRange(NSRange(location: 4, length: 15))
+            await settle(0.5)
+            postMouseUp(inWindow: document)
+            mouseOpened = await waitUntil(3) { panel.isVisible }
+        }
+        // A synthetic mouse-up is best-effort: the window server may coalesce
+        // or drop it. Three attempts keep the check honest without making it
+        // flaky — a broken monitor fails all three.
+        check("mouse-up on a selection opens the toolbar", mouseOpened, "attempts=\(attempts)")
         if mouseOpened {
             let toolbarAgain = AXDriver.titles()
             check("mouse path shows the action chips", toolbarAgain.contains { $0.contains("翻译") })
