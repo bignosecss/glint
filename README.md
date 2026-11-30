@@ -30,7 +30,9 @@ runs a ~950 KB menu bar app with no Electron, no cache, and no Dock icon.
 - **Replace in place** — write the result back over the selection via the
   Accessibility API.
 - **Speech** — server TTS when configured, otherwise the built-in system voice.
-  A failed TTS request degrades one sentence, not the whole read.
+  A failed TTS request degrades one sentence, not the whole read. The 朗读
+  control acknowledges the click before audio starts, shows a spinner while the
+  first request is in flight, and turns into a stop control while it plays.
 - **Safe defaults** — secure text fields are never read; the clipboard fallback
   is opt-in and restores your clipboard afterwards.
 
