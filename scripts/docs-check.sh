@@ -6,7 +6,7 @@
 #
 # What it checks (each failure names the file:line and the fix):
 #   make targets        `make <x>` mentioned in docs exists in the Makefile
-#   top-level layout    README's Layout block covers every top-level directory
+#   top-level layout    README's Layout block covers every non-ignored top-level directory
 #   module paths        backticked paths (and file:line refs) exist in the tree
 #   routes              documented GET/POST paths exist in gateway/app (or tts/)
 #   ports               :NNNN in http URLs and the README diagram are compose ports
@@ -54,6 +54,7 @@ if [ -n "$layout_line" ]; then
   for d in */; do
     d=${d%/}
     [ "$d" = ".git" ] && continue
+    git check-ignore -q "$d" && continue
     case " $layout_flat " in *" $d/"*) ;; *)
       say_fail "README.md:$layout_line" \
         "top-level directory \`$d/\` is missing from the Layout block" \

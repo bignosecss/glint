@@ -34,7 +34,7 @@ the same thing. It never edits files, so "fix the docs" is still your job.
   file to change and what it should say. Fix the doc, not the check. If the
   doc is right and the code drifted, fix the code first, then re-run.
 - A failure in `README.md`'s Layout block means the Layout fence and the
-  actual top-level directories disagree in either direction.
+  actual non-ignored top-level directories disagree in either direction.
 - The route checks print the list of served routes; pick from it instead of
   guessing a path.
 - Exit code: 0 on PASS, 1 on any FAIL. Loop: fix → re-run → until PASS.
@@ -42,7 +42,7 @@ the same thing. It never edits files, so "fix the docs" is still your job.
 ## What it checks
 
 make targets named in docs exist in the Makefile; README's Layout block and
-the top-level directories agree both ways; backticked repo paths (including
+the non-ignored top-level directories agree both ways; backticked repo paths (including
 `file.py:123` refs and `Core/Speech`-style Mac modules) exist; markdown link
 and image targets exist; documented GET/POST paths and curl examples are
 served routes; `:NNNN` in http URLs and the README diagram are compose ports;
