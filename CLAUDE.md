@@ -99,6 +99,31 @@ When you change one side, move the others in the same commit:
   Do not run `make clean` during a proof run and never on the homelab (see
   Prohibitions).
 
+## Task workflow
+
+Every bug fix or feature gets its own worktree and branch off the current
+`origin/main`. Do not work directly on `main`.
+
+1. **Worktree.** `git worktree add ../glint-<task> -b <type>/<task>
+   origin/main`, or start a T3 worktree thread. One task per worktree.
+2. **Implement and gate locally.** Run `make check`. For a behaviour change,
+   also run the journeys it touches: `make uitest` for `mac/`, `make selftest`
+   for the app↔gateway path, `make smoke` for the gateway contract. Keep proof
+   under `.glint-evidence/<run-id>/`.
+3. **Commit and open a PR.** Push the branch and open a PR against `main`.
+   The body states what changed, the commands run, and any known limits.
+4. **CI and review.** Every PR runs `make check` on ubuntu-latest. Fix failing
+   checks and review threads; never force-push a shared branch. `make uitest`
+   stays local because it needs a Mac and the Accessibility permission.
+5. **Merge.** Merge only when `make check` is green and the PR is mergeable.
+   Fast-forward may be disabled; a merge commit is fine.
+6. **Clean up after merge.** Update `main`, delete the remote and local branch,
+   remove the worktree with `git worktree remove`, and stop any gateway or app
+   the verification started. Keep `.glint-evidence/`; never commit it.
+
+For pstack runs, the Opening a PR, Babysit, and Shipping playbooks drive steps
+3-5; this repo's `make` targets and CI are the gates they use.
+
 ## Docs discipline
 
 - `README.md` = how-to. `docs/ARCHITECTURE.md` = explanation (shape, contract,
