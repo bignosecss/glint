@@ -172,3 +172,21 @@ it, which nothing enforced.
 
 **Trade.** `make clean` no longer returns the tree to a fully pristine state
 without a flag; the help line and this entry document that.
+
+## 0015 — AGENTS.md is the canonical agent contract
+
+**Context.** The repo is worked by several harnesses (Claude Code, Codex, pi,
+opencode, and possibly others). CLAUDE.md was the only instructions file, so
+every harness but Claude Code started blind, and any copy made for another
+harness would drift.
+
+**Decision.** AGENTS.md at the root is the single contract. CLAUDE.md is a
+stub whose last line is `@AGENTS.md`, Claude Code's import syntax. Skills move
+to `.agents/skills/`, with `.claude/skills` kept as a symlink so Claude Code's
+auto-discovery still finds them; harnesses that do not auto-load skills read
+the paths named in AGENTS.md. docs-check now scans AGENTS.md and fails if
+CLAUDE.md grows instructions of its own.
+
+**Trade.** Claude Code pays one import hop. A harness that neither reads
+AGENTS.md nor follows the symlink still needs its own path wired to
+`.agents/skills/`.
