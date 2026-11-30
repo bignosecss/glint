@@ -13,9 +13,10 @@ HOST="${GLINT_PROBE_HOST:-${GLINT_BIND:-127.0.0.1}}"
 TIMEOUT="${1:-120}"
 URL="http://${HOST}:${PORT}/readyz"
 
-for _ in $(seq 1 "$TIMEOUT"); do
+for elapsed in $(seq 1 "$TIMEOUT"); do
+    # Not `_`: bash overwrites $_ with the last argument of every command.
     if curl -fsS --max-time 2 "$URL" >/dev/null 2>&1; then
-        echo "gateway ready after ${_:-0}s"
+        echo "gateway ready after ${elapsed}s"
         exit 0
     fi
     sleep 1
