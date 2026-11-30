@@ -81,10 +81,16 @@ enum UITest {
             check("pressed 关闭", false, "button not found")
         }
 
-        // 5. Explain on the same selection.
+        // 5. Explain on the same selection. Re-presenting a toolbar after a
+        // result must not inherit the result's height.
         model.presentToolbar(for: selection)
         panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480), interactive: false)
         await settle(0.5)
+        check(
+            "re-presented toolbar is compact",
+            abs(panel.frame.height - toolbarHeight) <= 2,
+            "\(Int(panel.frame.height)) vs \(Int(toolbarHeight)) (content \(Int(model.contentHeight)))"
+        )
         _ = await pressWhenReady("解释")
         let explained = await waitUntil(60) {
             if case .done = model.phase { return true }

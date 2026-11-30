@@ -20,7 +20,11 @@ final class PanelModel {
     private(set) var capabilities: Capabilities = .fallback
     private(set) var action: Action = .translate
     /// Filled in by the view; the window follows it.
-    var contentHeight: CGFloat = 0
+    private(set) var contentHeight: CGFloat = 0
+    /// Last measured height of the compact toolbar. Reused when a panel is
+    /// presented again, so a toolbar never inherits the height of the result
+    /// that was shown before it.
+    private var compactHeight: CGFloat = 0
     /// The panel is being used to explain that Accessibility is missing.
     private(set) var needsPermission = false
 
@@ -60,9 +64,21 @@ final class PanelModel {
         lastLatencyMS = nil
         phase = .idle
         needsPermission = false
-        contentHeight = 0
+        // Start from the toolbar's own height, not the previous result's. The
+        // view re-measures and reports any real difference; zero here would
+        // make the controller fall back to a stale fitting size instead.
+        contentHeight = compactHeight
         requestResize?()
         refreshCapabilities()
+    }
+
+    /// Called by the view whenever SwiftUI has laid out a new content height.
+    func measure(height: CGFloat) {
+        guard height > 1 else { return }
+        if !hasResult { compactHeight = height }
+        guard abs(height - contentHeight) > 0.5 else { return }
+        contentHeight = height
+        requestResize?()
     }
 
     func refreshCapabilities() {
@@ -151,7 +167,7 @@ final class PanelModel {
         errorText = "需要「辅助功能」权限才能读取选中的文字。\n在三设置中勾选 Glint 后，直接再试一次即可，不用重启。"
         lastLatencyMS = nil
         phase = .failed("permission")
-        contentHeight = 0
+        contentHeight = compactHeight
         requestResize?()
     }
 
@@ -219,7 +235,8 @@ final class PanelModel {
         needsPermission = false
         errorText = nil
         result = ""
-        contentHeight = 0
+        // The next presentation starts from the compact toolbar height.
+        contentHeight = compactHeight
     }
 
     private func fail(_ message: String) {

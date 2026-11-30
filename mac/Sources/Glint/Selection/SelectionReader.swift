@@ -36,19 +36,65 @@ enum SelectionReader {
     // MARK: - Read
 
     static func read(allowClipboardFallback: Bool) -> TextSelection? {
-        if let element = focusedElement(), !isSecure(element) {
-            if let text = stringAttribute(element, kAXSelectedTextAttribute), !text.isEmpty {
-                return TextSelection(
-                    text: text,
-                    axRect: selectionRect(element),
-                    source: .accessibility
-                )
-            }
+        switch readFromAccessibility() {
+        case .selection(let selection): return selection
+        case .secureField: return nil
+        case .none: break
+        }
+
+        guard isTrusted else { return nil }
+
+        // Chromium and Electron keep their web-content AX tree dormant until an
+        // assistive client touches the application element. Without this nudge
+        // the system-wide focused element is `kAXErrorNoValue`, so selecting
+        // text in T3 Code, Chrome or any Electron app would never show a panel
+        // until some other tool happened to wake accessibility up.
+        activateFocusedApplication()
+        switch readFromAccessibility() {
+        case .selection(let selection): return selection
+        case .secureField: return nil
+        case .none: break
         }
 
         guard allowClipboardFallback, isTrusted else { return nil }
         guard let text = copySelection(), !text.isEmpty else { return nil }
         return TextSelection(text: text, axRect: nil, source: .clipboard)
+    }
+
+    private enum AXRead {
+        case selection(TextSelection)
+        case secureField
+        case none
+    }
+
+    private static func readFromAccessibility() -> AXRead {
+        guard let element = focusedElement() else { return .none }
+        // A secure field is refused before any read, including the clipboard
+        // fallback: never let a password reach the panel or the pasteboard.
+        guard !isSecure(element) else { return .secureField }
+        guard let text = stringAttribute(element, kAXSelectedTextAttribute), !text.isEmpty
+        else { return .none }
+        return .selection(
+            TextSelection(text: text, axRect: selectionRect(element), source: .accessibility)
+        )
+    }
+
+    /// Ask the frontmost application for its role. That single AX call is what
+    /// makes Chromium/Electron build their web-content accessibility tree; the
+    /// monitor's next attempt then reads the selection normally.
+    private static func activateFocusedApplication() {
+        let system = AXUIElementCreateSystemWide()
+        var value: CFTypeRef?
+        if AXUIElementCopyAttributeValue(
+            system, kAXFocusedApplicationAttribute as CFString, &value
+        ) == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+            let app = value as! AXUIElement
+            _ = stringAttribute(app, kAXRoleAttribute)
+            return
+        }
+        guard let frontmost = NSWorkspace.shared.frontmostApplication else { return }
+        let app = AXUIElementCreateApplication(frontmost.processIdentifier)
+        _ = stringAttribute(app, kAXRoleAttribute)
     }
 
     static func write(_ text: String) -> Bool {

@@ -121,8 +121,10 @@ what each metric means.
 
 ## Known edges
 
-- Apps that do not expose `AXSelectedText` (some Electron/Qt/Java apps, a few PDF
+- Apps that do not expose `AXSelectedText` at all (some Qt/Java apps, a few PDF
   readers) fall back to a synthetic ⌘C only if you enable it in settings.
+  Chromium/Electron apps (T3 Code, Chrome) keep their accessibility tree
+  dormant; Glint wakes it on the first selection, so no fallback is needed.
 - Rebuilding the app changes its ad-hoc signature, so macOS may ask for
   Accessibility again. Sign with a stable self-signed certificate to avoid that.
 - TTS needs a server that speaks OpenAI's `POST /v1/audio/speech`. Off by
