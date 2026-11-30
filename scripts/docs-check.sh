@@ -5,6 +5,7 @@
 # same thing. Exits 0 when every claim holds, 1 with actionable failures.
 #
 # What it checks (each failure names the file:line and the fix):
+#   agent contract      AGENTS.md is canonical; CLAUDE.md is a tiny @-import stub
 #   make targets        `make <x>` mentioned in docs exists in the Makefile
 #   top-level layout    README's Layout block covers every non-ignored top-level directory
 #   module paths        backticked paths (and file:line refs) exist in the tree
@@ -18,17 +19,42 @@
 #   stall threshold     README's "more than N ms" matches UITest.swift's constant
 #
 # What it deliberately does not check: rationale, history, benchmarks, and
-# DECISIONS.md prose (see .claude/skills/verify-docs/SKILL.md).
+# DECISIONS.md prose (see .agents/skills/verify-docs/SKILL.md).
 set -u
 cd "$(dirname "$0")/.."
 
-DOCS=(README.md docs/ARCHITECTURE.md docs/RUNBOOK.md)
+DOCS=(AGENTS.md README.md docs/ARCHITECTURE.md docs/RUNBOOK.md)
 fail=0
 
 say_fail() { # file:line, claim, fix
   printf 'FAIL %s: %s\n     fix: %s\n' "$1" "$2" "$3" >&2
   fail=1
 }
+
+# ── one canonical agent contract ────────────────────────────────────────────
+# Every harness reads AGENTS.md; CLAUDE.md exists only for Claude Code's
+# @-import. A second copy drifts, so the stub stays tiny and mechanical.
+if [ ! -f AGENTS.md ]; then
+  say_fail "AGENTS.md" "the canonical agent contract is missing" \
+    "restore AGENTS.md; CLAUDE.md and every other harness read it"
+fi
+if ! grep -qx '@AGENTS.md' CLAUDE.md 2>/dev/null; then
+  say_fail "CLAUDE.md" "CLAUDE.md does not import @AGENTS.md" \
+    "make CLAUDE.md a stub whose last line is @AGENTS.md; put instructions in AGENTS.md"
+fi
+stub_lines=$(grep -cvE '^[[:space:]]*$' CLAUDE.md 2>/dev/null || true)
+if [ -n "$stub_lines" ] && [ "$stub_lines" -gt 3 ]; then
+  say_fail "CLAUDE.md" "CLAUDE.md carries its own instructions ($stub_lines non-blank lines)" \
+    "keep CLAUDE.md to at most 3 non-blank lines (title, one sentence, @AGENTS.md); edit AGENTS.md instead"
+fi
+if [ ! -d .agents/skills ]; then
+  say_fail ".agents/skills" "the canonical skills directory is missing" \
+    "restore .agents/skills; Claude Code reaches it through the .claude/skills symlink"
+fi
+if [ ! -e .claude/skills ]; then
+  say_fail ".claude/skills" "Claude Code's skills path is missing" \
+    "add the compatibility symlink: ln -s ../.agents/skills .claude/skills"
+fi
 
 # ── make targets ────────────────────────────────────────────────────────────
 makefile_targets=$(grep -oE '^[a-zA-Z_][a-zA-Z_-]*:' Makefile | tr -d ':' | tr '\n' ' ')
@@ -90,9 +116,11 @@ while IFS= read -r ref; do
   esac
   [ -z "$path" ] && continue
   case "$tok" in *'/*') continue ;; esac
-  case "$path" in state/*|build/*|models/|tts-cache/) continue ;; esac
+  # Runtime dirs (gitignored, absent in a fresh worktree or CI) and git refs
+  # are not tree paths; skipping them keeps docs-check usable from any checkout.
+  case "$path" in state/*|build/*|models/|tts-cache/|.glint-evidence/*|origin/*) continue ;; esac
   d=${path%/}
-  case "$d" in models|tts-cache|state|build|.venv|mac/.build|gateway/.venv) continue ;; esac
+  case "$d" in models|tts-cache|state|build|.venv|mac/.build|gateway/.venv|.glint-evidence) continue ;; esac
   [ -e "$path" ] || [ -d "$d" ] || \
     say_fail "$file:$line" "\`$tok\` points at a path that does not exist" \
       "no file or directory \`$path\` in the tree; fix $file to name the real path, or create the file if the doc is ahead of the code"
