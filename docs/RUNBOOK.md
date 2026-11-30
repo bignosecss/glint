@@ -93,6 +93,28 @@ Metrics on `/metrics`:
 Start Prometheus with `docker compose --profile obs up -d prometheus`, then
 query at `http://127.0.0.1:9090`.
 
+## Speech (TTS)
+
+`--profile tts` runs `tts/`, a small Kokoro wrapper. It exists because the
+prebuilt TTS servers we tried phonemise through espeak, which has no Mandarin —
+Chinese requests failed with `language "zh" is not supported`.
+
+- Voices: `zf_xiaoxiao` (Mandarin, default) and `af_heart` (English, default).
+  The service picks by script, so a Chinese translation is read in Chinese
+  without the client knowing anything about voices.
+- The first request per language downloads ~330 MB into `tts-cache/`. Warm
+  synthesis is 1–2 s per sentence on CPU.
+- If the host reaches Hugging Face through a local proxy, set `GLINT_PROXY_URL`.
+  The container uses host networking for that reason, and binds only the
+  compose bridge address (`GLINT_TTS_BIND`, default `172.18.0.1`), so neither
+  the LAN nor Tailscale can reach it.
+- The cache must be writable by uid 1000 (the image's user):
+
+  ```bash
+  docker run --rm -v "$PWD/tts-cache:/cache" --entrypoint chown \
+      python:3.13-slim -R 1000:1000 /cache
+  ```
+
 ## Verifying a change without clicking
 
 ```bash
