@@ -102,6 +102,11 @@ which is why it cannot oscillate.
 panel in an inactive app may never commit, leaving a window that reports
 `alpha == 1` and draws nothing. The panel sets alpha directly.
 
+**Blank background drags the panel.** The panel is borderless, so there is no
+title bar to grab. A `WindowDragGesture` sits behind the SwiftUI content: blank
+padding and toolbar gaps become drag handles, while buttons and selectable text
+keep their mouse events.
+
 ## Failure behaviour
 
 | Failure | Result |

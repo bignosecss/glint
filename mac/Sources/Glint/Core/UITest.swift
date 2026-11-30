@@ -248,6 +248,33 @@ enum UITest {
 
         document.orderOut(nil)
 
+        // 10. A borderless panel has no title bar, so dragging its blank
+        // background is the only way to move it. The drag loop takes a moment
+        // to start following the cursor, so measure the travel that landed
+        // rather than the exact distance posted.
+        model.presentToolbar(for: selection)
+        panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
+                      interactive: false)
+        await settle(0.5)
+        if let drag = await dragPanelBackground(
+            panel, by: NSSize(width: -120, height: 70)
+        ) {
+            let left = drag.origin.x - drag.end.x
+            let up = drag.end.y - drag.origin.y
+            let wantLeft = -drag.delta.width
+            let wantUp = drag.delta.height
+            check(
+                "blank background drags the panel",
+                left >= wantLeft * 0.6 && left <= wantLeft + 4
+                    && up >= wantUp * 0.6 && up <= wantUp + 4,
+                "moved (\(Int(left)),\(Int(up))) of "
+                    + "(\(Int(wantLeft)),\(Int(wantUp)))"
+            )
+        } else {
+            check("blank background drags the panel", false, "no HID event source")
+        }
+        check("panel survives the drag", panel.isVisible)
+
         heartbeat.stop()
         check("no main-thread stall over 350 ms", heartbeat.maxGap < 0.35,
               String(format: "max gap %.0f ms", heartbeat.maxGap * 1000))
@@ -336,6 +363,77 @@ enum UITest {
             mouseCursorPosition: global,
             mouseButton: .left
         )?.post(tap: .cghidEventTap)
+    }
+
+    /// Drag the panel by a blank point near its left edge. The first press
+    /// makes the nonactivating panel key; the second starts the drag, and its
+    /// first movement only takes up the window-drag threshold. Returns the
+    /// origin once the drag is live, the origin after the last dragged event,
+    /// and the travel posted after the threshold. Deltas are Cocoa points
+    /// (y up); CGEvent y is top-left based.
+    private static func dragPanelBackground(
+        _ panel: PanelController, by delta: NSSize
+    ) async -> (origin: NSPoint, end: NSPoint, delta: NSSize)? {
+        guard let source = CGEventSource(stateID: .hidSystemState),
+              let screen = NSScreen.main
+        else { return nil }
+        let cocoa = NSPoint(x: panel.frame.minX + 6, y: panel.frame.midY)
+        let start = CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y)
+        let takeUp = NSSize(width: 0, height: -10)
+        let threshold = CGPoint(
+            x: start.x + takeUp.width, y: start.y - takeUp.height
+        )
+        let end = CGPoint(x: start.x + delta.width, y: start.y - delta.height)
+
+        func post(_ type: CGEventType, _ point: CGPoint) {
+            CGEvent(
+                mouseEventSource: source, mouseType: type,
+                mouseCursorPosition: point, mouseButton: .left
+            )?.post(tap: .cghidEventTap)
+        }
+
+        CGWarpMouseCursorPosition(start)
+        post(.leftMouseDown, start)
+        post(.leftMouseUp, start)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        CGWarpMouseCursorPosition(start)
+        post(.leftMouseDown, start)
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        CGWarpMouseCursorPosition(threshold)
+        post(.leftMouseDragged, threshold)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        let origin = panel.frame.origin
+
+        let steps = 12
+        for step in 1...steps {
+            let t = CGFloat(step) / CGFloat(steps)
+            let point = CGPoint(
+                x: threshold.x + (end.x - threshold.x) * t,
+                y: threshold.y + (end.y - threshold.y) * t
+            )
+            // The drag loop follows the pointer, not the event's position
+            // field, so the cursor has to move like a hand would move it.
+            CGWarpMouseCursorPosition(point)
+            post(.leftMouseDragged, point)
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
+        let dragged = panel.frame.origin
+        // Lift inside the panel: a stray mouse-up elsewhere is a selection
+        // click, which would re-present the panel before the check reads it.
+        let inside = panel.frame
+        let lift = CGPoint(x: inside.midX, y: screen.frame.height - inside.midY)
+        CGWarpMouseCursorPosition(lift)
+        post(.leftMouseUp, lift)
+
+        return (
+            origin,
+            dragged,
+            NSSize(
+                width: delta.width - takeUp.width,
+                height: delta.height - takeUp.height
+            )
+        )
     }
 
     /// Virtual key 17 is T. Posting through the HID tap exercises the same

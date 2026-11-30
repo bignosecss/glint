@@ -34,6 +34,15 @@ struct PanelView: View {
             GeometryReader { proxy in
                 Color.clear.preference(key: PanelHeightKey.self, value: proxy.size.height)
             }
+            .allowsHitTesting(false)
+        )
+        // The panel is borderless, so it has no title bar to grab. A drag layer
+        // behind the content turns every blank spot — padding, toolbar gaps —
+        // into a handle, while buttons and selectable text keep their clicks.
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
         )
         .onPreferenceChange(PanelHeightKey.self) { height in
             model.measure(height: height)
