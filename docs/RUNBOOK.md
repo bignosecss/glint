@@ -27,8 +27,8 @@ from the Mac, either:
 ## Deploying a change
 
 ```bash
-make deploy                 # builds glint/gateway:<git sha>, deploys, smokes
-make deploy --ref 2026-11   # optional label in the image tag
+make deploy                        # builds glint/gateway:<git sha>, deploys, smokes
+./scripts/deploy.sh --ref 2026-11  # optional label in the image tag
 ```
 
 `deploy.sh` copies `state/current.env` to `state/previous.env` only after the new

@@ -134,3 +134,9 @@ monitor for up to ~0.5 s. Retries are cancelled by the next click.
 milliseconds to appear; warm apps and native apps read on the first attempt.
 The alternative — requiring the clipboard fallback — sends a synthetic ⌘C and
 mutates the pasteboard, which is why it stays opt-in.
+
+## Update 2026-11-30
+
+Measurements have drifted since some entries above were written: the app
+binary is now 954,208 bytes (~950 KB), not ~800 KB, and the TTS port is 8000,
+not 8880. See docs/audit/doc-drift.md for the audit and evidence.
