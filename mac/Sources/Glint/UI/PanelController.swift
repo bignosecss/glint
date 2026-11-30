@@ -1,0 +1,231 @@
+import AppKit
+import SwiftUI
+
+final class GlassPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Owns the floating panel: glass backdrop, content hosting, geometry and
+/// dismissal. Nothing in here knows how a translation is produced.
+@MainActor
+final class PanelController {
+    private let panel: GlassPanel
+    private let container = NSView()
+    private let vibrancy = NSVisualEffectView()
+    private let glass: NSGlassEffectView
+    private let hosting: NSHostingView<PanelView>
+    private let model: PanelModel
+    private let settings: AppSettings
+
+    private var escapeMonitor: Any?
+    private var outsideClickMonitor: Any?
+
+    private static let cornerRadius: CGFloat = 18
+
+    var isVisible: Bool { panel.isVisible }
+    var frame: NSRect { panel.frame }
+
+    init(model: PanelModel, settings: AppSettings) {
+        self.model = model
+        self.settings = settings
+
+        hosting = NSHostingView(rootView: PanelView(model: model, settings: settings))
+        hosting.sizingOptions = [.preferredContentSize]
+        hosting.translatesAutoresizingMaskIntoConstraints = true
+
+        glass = NSGlassEffectView()
+        glass.style = .regular
+        glass.cornerRadius = Self.cornerRadius
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = Self.cornerRadius
+        glass.layer?.masksToBounds = true
+        glass.autoresizingMask = [.width, .height]
+        if #available(macOS 27.0, *) {
+            glass.effectIsInteractive = true
+        }
+
+        // A vibrancy layer underneath guarantees a legible frosted panel even
+        // where the glass effect is subtle (light backdrops, inactive windows).
+        vibrancy.material = .popover
+        vibrancy.blendingMode = .behindWindow
+        vibrancy.state = .active
+        vibrancy.wantsLayer = true
+        vibrancy.layer?.cornerRadius = Self.cornerRadius
+        vibrancy.layer?.masksToBounds = true
+        vibrancy.autoresizingMask = [.width, .height]
+
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.clear.cgColor
+        container.addSubview(vibrancy)
+        container.addSubview(glass)
+        hosting.autoresizingMask = [.width, .height]
+        container.addSubview(hosting)
+
+        panel = GlassPanel(
+            contentRect: NSRect(x: 0, y: 0, width: settings.panelWidth, height: 56),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = false
+        // No `.transient`: that behaviour hides the window as soon as the app
+        // is not frontmost, which for an accessory app is always.
+        panel.collectionBehavior = [
+            .canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary
+        ]
+        panel.animationBehavior = .utilityWindow
+        panel.contentView = container
+        panel.alphaValue = 0
+
+        model.requestResize = { [weak self] in self?.resize() }
+        model.requestDismiss = { [weak self] in self?.dismiss() }
+    }
+
+    // MARK: - Presentation
+
+    func present(
+        anchorAXRect: CGRect?,
+        fallbackPoint: CGPoint? = nil,
+        interactive: Bool = true
+    ) {
+        let anchor: CGRect
+        if let rect = anchorAXRect {
+            anchor = SelectionReader.cocoaRect(fromAX: rect)
+        } else {
+            let point = fallbackPoint ?? NSEvent.mouseLocation
+            anchor = CGRect(x: point.x, y: point.y, width: 0, height: 0)
+        }
+
+        // A hosting view only has a fitting size once it is in a window that
+        // has laid out, so show first, measure, then place.
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        panel.layoutIfNeeded()
+        sizeToFit()
+        position(anchor: anchor)
+        if interactive { installDismissMonitors() }
+
+        // Set alpha directly. An `animator()` fade depends on the app being
+        // active, and this panel exists precisely while another app is
+        // frontmost, so the animation may never commit — leaving an
+        // invisible window that still reports alpha == 1.
+        panel.alphaValue = 1
+    }
+
+    private func position(anchor: CGRect) {
+        var frame = panel.frame
+        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
+        let visible = (screen?.visibleFrame ?? .zero).insetBy(dx: 8, dy: 8)
+
+        frame.origin.x = anchor.midX - frame.width / 2
+        if anchor.height > 0 {
+            frame.origin.y = anchor.maxY + 10
+            if frame.maxY > visible.maxY {
+                frame.origin.y = anchor.minY - frame.height - 10
+            }
+        } else {
+            frame.origin.y = anchor.minY - frame.height - 12
+        }
+
+        frame.origin.x = min(max(frame.origin.x, visible.minX), visible.maxX - frame.width)
+        frame.origin.y = min(max(frame.origin.y, visible.minY), visible.maxY - frame.height)
+        panel.setFrame(frame, display: true)
+    }
+
+    func dismiss() {
+        removeDismissMonitors()
+        model.reset()
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+        panel.alphaValue = 0
+    }
+
+    func contains(_ point: CGPoint) -> Bool {
+        panel.isVisible && panel.frame.contains(point)
+    }
+
+    // MARK: - Geometry
+
+    /// Streaming calls this every ~80 ms. Anything that blocks the main
+    /// thread here shows up as a stutter while tokens arrive, so resizing is
+    /// always immediate — no `animate:` window animation.
+    private func resize() {
+        guard panel.isVisible else { return }
+        sizeToFit()
+    }
+
+    /// Grow/shrink around the bottom edge, so the panel rises away from the
+    /// selection instead of covering it.
+    private func sizeToFit(animated: Bool = false) {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        hosting.layoutSubtreeIfNeeded()
+
+        let width = max(settings.panelWidth, 220)
+        var height = model.contentHeight
+        if height < 2 {
+            height = hosting.fittingSize.height
+        }
+        guard height > 1 else { return }
+        let target = NSSize(width: ceil(width), height: ceil(height))
+
+        var frame = panel.frame
+        frame.size = target
+
+        if let screen = NSScreen.screens.first(where: { $0.frame.intersects(frame) })
+            ?? NSScreen.main
+        {
+            let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+            frame.origin.y = min(max(frame.origin.y, visible.minY), visible.maxY - frame.height)
+            frame.origin.x = min(max(frame.origin.x, visible.minX), visible.maxX - frame.width)
+        }
+
+        panel.setFrame(frame, display: true, animate: animated)
+
+        let bounds = NSRect(origin: .zero, size: frame.size)
+        container.frame = bounds
+        vibrancy.frame = bounds
+        glass.frame = bounds
+        hosting.frame = bounds
+    }
+
+    // MARK: - Dismissal
+
+    private func installDismissMonitors() {
+        removeDismissMonitors()
+
+        escapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) {
+            [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor in self?.dismiss() }
+        }
+
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) {
+            [weak self] _ in
+            let point = NSEvent.mouseLocation
+            Task { @MainActor in
+                guard let self, self.panel.isVisible, !self.panel.frame.contains(point) else {
+                    return
+                }
+                self.dismiss()
+            }
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let escapeMonitor {
+            NSEvent.removeMonitor(escapeMonitor)
+            self.escapeMonitor = nil
+        }
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+            self.outsideClickMonitor = nil
+        }
+    }
+}

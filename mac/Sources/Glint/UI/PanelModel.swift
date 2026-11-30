@@ -1,0 +1,239 @@
+import AppKit
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class PanelModel {
+    enum Phase: Equatable {
+        case idle
+        case running(Action)
+        case done(Action)
+        case failed(String)
+    }
+
+    private(set) var phase: Phase = .idle
+    private(set) var selection: String = ""
+    private(set) var result: String = ""
+    private(set) var errorText: String?
+    private(set) var lastLatencyMS: Int?
+    private(set) var capabilities: Capabilities = .fallback
+    private(set) var action: Action = .translate
+    /// Filled in by the view; the window follows it.
+    var contentHeight: CGFloat = 0
+    /// The panel is being used to explain that Accessibility is missing.
+    private(set) var needsPermission = false
+
+    var hasResult: Bool {
+        switch phase {
+        case .idle: false
+        default: true
+        }
+    }
+
+    var isRunning: Bool {
+        if case .running = phase { return true }
+        return false
+    }
+
+    /// Called when the panel's content size changed and the window should follow.
+    var requestResize: (() -> Void)?
+    /// Set by the controller so the view's ✕ actually hides the window.
+    var requestDismiss: (() -> Void)?
+
+    let speech = SpeechService()
+    private let settings: AppSettings
+    private var task: Task<Void, Never>?
+    private var lastResize = Date.distantPast
+
+    init(settings: AppSettings) {
+        self.settings = settings
+    }
+
+    func presentToolbar(for selection: TextSelection) {
+        task?.cancel()
+        speech.stop()
+        self.selection = selection.trimmed
+        action = settings.defaultAction
+        result = ""
+        errorText = nil
+        lastLatencyMS = nil
+        phase = .idle
+        needsPermission = false
+        contentHeight = 0
+        requestResize?()
+        refreshCapabilities()
+    }
+
+    func refreshCapabilities() {
+        guard let client = settings.client() else { return }
+        Task { [weak self] in
+            guard let caps = try? await client.capabilities() else { return }
+            self?.capabilities = caps
+        }
+    }
+
+    func run(_ action: Action) {
+        guard !selection.isEmpty else { return }
+        self.action = action
+        task?.cancel()
+        speech.stop()
+
+        guard let client = settings.client() else {
+            fail("服务器地址无效，请在设置里检查")
+            return
+        }
+        guard selection.count <= capabilities.maxInputChars else {
+            fail("选中的文字有 \(selection.count) 字，超过了 \(capabilities.maxInputChars) 字的上限")
+            return
+        }
+
+        result = ""
+        errorText = nil
+        lastLatencyMS = nil
+        phase = .running(action)
+        requestResize?()
+
+        let started = Date()
+        task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                for try await event in client.run(
+                    action, text: selection, target: settings.targetLang
+                ) {
+                    if Task.isCancelled { return }
+                    switch event.type {
+                    case "delta":
+                        if let text = event.text {
+                            result += text
+                            throttleResize()
+                        }
+                    case "done":
+                        if let text = event.text, !text.isEmpty { result = text }
+                        lastLatencyMS = Int(Date().timeIntervalSince(started) * 1000)
+                        phase = .done(action)
+                        requestResize?()
+                    case "error":
+                        fail(event.error?.message ?? "生成失败")
+                        return
+                    default:
+                        continue
+                    }
+                }
+                if case .running = phase {
+                    lastLatencyMS = Int(Date().timeIntervalSince(started) * 1000)
+                    phase = .done(action)
+                    requestResize?()
+                }
+            } catch {
+                if Task.isCancelled { return }
+                fail(error.localizedDescription)
+            }
+        }
+    }
+
+    func retry() {
+        run(action)
+    }
+
+    func speakSelection() {
+        speech.speak(selection, settings: settings, client: settings.client())
+    }
+
+    /// Shown instead of a silent beep: the user granted something, but not for
+    /// this build. Say so, and make the fix one click away.
+    func presentPermissionNotice() {
+        task?.cancel()
+        speech.stop()
+        needsPermission = true
+        selection = ""
+        result = ""
+        errorText = "需要「辅助功能」权限才能读取选中的文字。\n在三设置中勾选 Glint 后，直接再试一次即可，不用重启。"
+        lastLatencyMS = nil
+        phase = .failed("permission")
+        contentHeight = 0
+        requestResize?()
+    }
+
+    func openPermissionSettings() {
+        SelectionReader.requestTrust()
+        if let url = URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        ) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Render a canned result. Used by `--panel-demo` so the panel can be
+    /// screenshotted without a live model.
+    func preview(_ text: String, action: Action, latencyMS: Int) {
+        self.action = action
+        result = text
+        errorText = nil
+        lastLatencyMS = latencyMS
+        phase = .done(action)
+    }
+
+    func copyResult() {
+        Clipboard.write(result.isEmpty ? selection : result)
+    }
+
+    func replace() {
+        let payload = result.isEmpty ? selection : result
+        guard !payload.isEmpty else { return }
+        // Defer: if this runs inside an accessibility action (VoiceOver, or our
+        // own UI test pressing the button through AX), a nested synchronous AX
+        // call deadlocks the main thread. One runloop turn later is enough.
+        DispatchQueue.main.async {
+            _ = SelectionReader.write(payload)
+        }
+        close()
+    }
+
+    func speakResult() {
+        speech.speak(
+            result.isEmpty ? selection : result,
+            settings: settings,
+            client: settings.client()
+        )
+    }
+
+    func stopSpeaking() {
+        speech.stop()
+    }
+
+    /// The ✕ button: clear the panel and take it off screen.
+    func close() {
+        reset()
+        requestDismiss?()
+    }
+
+    /// Drop all in-flight work and return to the empty toolbar state. The
+    /// controller calls this when dismissing from a click or Escape, so it must
+    /// not call back into the controller.
+    func reset() {
+        task?.cancel()
+        task = nil
+        speech.stop()
+        phase = .idle
+        needsPermission = false
+        errorText = nil
+        result = ""
+        contentHeight = 0
+    }
+
+    private func fail(_ message: String) {
+        errorText = message
+        phase = .failed(message)
+        requestResize?()
+    }
+
+    /// Coalesce layout passes: token streams arrive faster than a window resize
+    /// is worth doing.
+    private func throttleResize() {
+        let now = Date()
+        guard now.timeIntervalSince(lastResize) > 0.08 else { return }
+        lastResize = now
+        requestResize?()
+    }
+}

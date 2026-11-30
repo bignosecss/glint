@@ -1,0 +1,79 @@
+# Glint — one gateway, one panel, no surprises.
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+PY := uv --directory gateway
+PORT ?= 8787
+
+.PHONY: help dev test lint fmt check up up-models down logs deploy rollback smoke pin app app-run install uitest selftest model clean
+
+help: ## Show this help
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+
+dev: ## Run the gateway locally with the stub model (no GPU, no weights)
+	GLINT_LLM_PROVIDER=stub GLINT_TTS_MODE=none $(PY) run uvicorn app.main:create_app \
+	--factory --host 127.0.0.1 --port $(PORT) --reload
+
+test: ## Run the gateway test suite
+	$(PY) run pytest -q
+
+lint: ## Lint and format-check the gateway
+	$(PY) run ruff check .
+	$(PY) run ruff format --check .
+
+fmt: ## Apply formatting
+	$(PY) run ruff check --fix .
+	$(PY) run ruff format .
+
+check: lint test ## Everything CI would run
+
+up: ## Start the gateway only
+	docker compose up -d gateway
+	./scripts/wait-ready.sh 60
+
+up-models: ## Start gateway + model server (CPU)
+	docker compose --profile models up -d
+	./scripts/wait-ready.sh 180
+
+down: ## Stop the stack
+	docker compose --profile models --profile tts --profile obs down
+
+logs: ## Tail all logs
+	docker compose logs -f --tail=50
+
+deploy: ## Build, deploy, smoke-test, rotate rollback state
+	./scripts/deploy.sh
+
+rollback: ## Return to the previously deployed image
+	./scripts/rollback.sh
+
+smoke: ## Check a running gateway against the contract
+	./scripts/smoke.sh
+
+pin: ## Resolve image tags to digests in state/pinned.env
+	./scripts/pin-images.sh
+
+model: ## Download the GGUF into ./models
+	./scripts/fetch-model.sh
+
+app: ## Build Glint.app (release, ad-hoc signed)
+	./scripts/bundle-app.sh
+
+install: app ## Copy Glint.app into ~/Applications
+	mkdir -p "$(HOME)/Applications"
+	rm -rf "$(HOME)/Applications/Glint.app"
+	cp -R "build/Glint.app" "$(HOME)/Applications/Glint.app"
+	@echo "installed $(HOME)/Applications/Glint.app"
+
+app-run: app ## Build and launch the panel in demo mode
+	open -a "$(CURDIR)/build/Glint.app" --args --panel-demo
+
+uitest: ## Drive the real UI through Accessibility; fails on stalls or broken actions
+	./scripts/uitest.sh
+
+selftest: app ## Headless end-to-end check against the configured gateway
+	./build/Glint.app/Contents/MacOS/Glint --selftest
+
+clean: ## Remove build output and caches
+	rm -rf build state/current.env state/previous.env
+	rm -rf gateway/.venv gateway/.pytest_cache gateway/.ruff_cache
+	rm -rf mac/.build

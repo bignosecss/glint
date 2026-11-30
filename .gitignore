@@ -1,0 +1,16 @@
+.env
+/state/
+models/
+tts-cache/
+build/
+mac/.build/
+gateway/.venv/
+gateway/.pytest_cache/
+gateway/.ruff_cache/
+__pycache__/
+*.pyc
+.DS_Store
+tts-cache-kf/
+*.log
+.idea/
+.vscode/

@@ -1,0 +1,6 @@
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+kokoro>=0.9.4,<1
+misaki[zh]>=0.8.2,<1
+soundfile>=0.12,<1
+numpy>=1.26,<3

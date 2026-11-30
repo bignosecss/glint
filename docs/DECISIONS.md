@@ -1,0 +1,119 @@
+# Decisions
+
+Short records of choices that are expensive to reverse. Each states the trade
+made, not just the winner.
+
+## 0001 — Gateway between app and model server
+
+**Context.** The app could call `llama-server` directly.
+
+**Decision.** Insert a thin gateway that owns prompts, limits, capability
+discovery and telemetry.
+
+**Trade.** One more process to run. In exchange, prompt changes ship without an
+app build, and the app survives a model-server swap unmodified. Undo cost is low:
+the gateway is ~600 lines and the app talks to one HTTP base URL.
+
+## 0002 — OpenAI-compatible protocols on both sides of the gateway
+
+**Context.** llama.cpp, vLLM, LM Studio, and most TTS servers already expose
+OpenAI-shaped endpoints.
+
+**Decision.** Speak `POST /v1/chat/completions` (streaming) and
+`POST /v1/audio/speech` rather than inventing a schema.
+
+**Trade.** We inherit some OpenAI quirks and cannot express server-specific
+features. We gain the ability to change model servers, or move to a hosted API,
+by editing an environment variable.
+
+## 0003 — SSE for text, bytes for audio
+
+**Context.** Explanations benefit enormously from progressive rendering;
+audio does not stream usefully through SSE.
+
+**Decision.** Text actions stream `text/event-stream` with `start`/`delta`/`done`
+events; TTS returns raw audio per sentence.
+
+**Trade.** Two response shapes in one API. Mitigated by a `stream: false` JSON
+path on the same endpoints, sharing the same provider call.
+
+## 0004 — Prompts in a module with their own tests
+
+**Decision.** `core/prompts.py` builds message lists and nothing else.
+
+**Trade.** An extra indirection. It buys reviewable prompt diffs and tests that
+assert on behaviour ("forbids preamble") instead of string snapshots.
+
+## 0005 — The Mac app has zero dependencies
+
+**Context.** SwiftPM makes pulling KeyboardShortcuts, Alamofire and friends easy.
+
+**Decision.** Carbon hot keys, `URLSession`, AppKit + SwiftUI. No third-party
+packages.
+
+**Trade.** Some boilerplate (SSE parsing, hot key registration). In exchange the
+app is ~800 KB, has no supply chain, and builds with Command Line Tools alone.
+
+## 0006 — System voice as a first-class TTS fallback
+
+**Decision.** The app always has a speech path: server TTS when configured, the
+macOS voice per sentence when not, or when a request fails.
+
+**Trade.** Two audio paths to maintain. It means speech works on day zero,
+before any model exists, and a TTS outage never breaks reading.
+
+## 0007 — Selection read through Accessibility, not by injecting code
+
+**Decision.** `AXUIElement` for reading and writing the selection; global
+mouse-up to know when to look.
+
+**Trade.** Some apps do not publish their selection, and the user must grant
+Accessibility. The alternative — process injection or input taps — is invasive
+and fragile, and the clipboard fallback covers most of the gap at the cost of a
+synthetic ⌘C that is off by default.
+
+## 0008 — Panel window sizes from SwiftUI, animates nothing on appear
+
+**Context.** `NSHostingView.fittingSize` is unreliable inside a manually framed
+panel, and `animator().alphaValue` does not commit for a nonactivating panel in
+an inactive app — the window reports `alpha == 1` while drawing nothing.
+
+**Decision.** The view measures itself and reports height through a preference;
+the controller sets the frame. Alpha is set directly, without an animation.
+
+**Trade.** No fade-in. Correctness over a 100 ms flourish; a fade can be
+reintroduced as a layer animation that does not depend on app activation.
+
+## 0009 — Deploys are images, rollback is a file swap
+
+**Decision.** `deploy.sh` tags images with the git revision and rotates
+`state/current.env` → `state/previous.env`; `rollback.sh` restores that file and
+re-runs the stack, then verifies with `/readyz` and `smoke.sh`.
+
+**Trade.** Rollback restores images and config, not data — there is no data. For
+full reproducibility, `pin-images.sh` converts tags to digests.
+
+## 0010 — Accessibility work runs on the main thread, and never inside an AX action
+
+**Context.** The UI test presses the panel's buttons through AX. A press
+executes SwiftUI's handler on the calling thread and asserts the main actor, so
+driving it from a background thread crashes; and pressing 替换 re-entered AX
+synchronously from inside an accessibility action, deadlocking the main thread.
+
+**Decision.** AX calls against our own process stay on the main actor. The
+write-back is deferred by one runloop turn.
+
+**Trade.** A one-frame delay before the text is replaced. It makes the path safe
+for VoiceOver and for automation, not just for a mouse click.
+
+## 0011 — Plain-HTTP exception for the gateway
+
+**Context.** The gateway lives on a private network or Tailscale and usually has
+no certificate; ATS blocks it, and only `localhost` is exempt by default.
+
+**Decision.** `NSAllowsArbitraryLoads` in the app's Info.plist.
+
+**Trade.** ATS would otherwise protect against downgrade attacks, which matters
+for a general-purpose client. This app has exactly one endpoint, chosen by the
+user, and no other network traffic. The alternative — per-domain exceptions —
+cannot work with a user-configurable host.

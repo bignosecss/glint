@@ -1,0 +1,414 @@
+import AppKit
+import ApplicationServices
+
+/// Drives the real panel through Accessibility and checks that it stays
+/// responsive. This is the machine testing itself: no human clicks, no
+/// screenshots to eyeball.
+///
+///   Glint.app/Contents/MacOS/Glint --uitest
+///
+/// Exits 0 when every check passes, 1 on a failed check, 2 if the main thread
+/// stops responding (the watchdog fires from a background thread).
+@MainActor
+enum UITest {
+    private static var checks: [(name: String, ok: Bool, detail: String)] = []
+    private static let heartbeat = Heartbeat()
+    private static let selection = TextSelection(
+        text: "The quick brown fox jumps over the lazy dog.",
+        axRect: nil,
+        source: .accessibility
+    )
+
+    static func run(panel: PanelController, model: PanelModel) async -> Int32 {
+        startWatchdog(seconds: 150)
+
+        model.presentToolbar(for: selection)
+        panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480), interactive: false)
+        await settle(0.6)
+        heartbeat.start()
+        check("panel is visible", panel.isVisible)
+
+        // 1. The toolbar the user asked for: 翻译 / 解释 / 朗读 / 修正.
+        let toolbar = AXDriver.titles()
+        for expected in ["翻译", "解释", "朗读", "修正", "关闭"] {
+            check("toolbar exposes \(expected)", toolbar.contains { $0.contains(expected) },
+                  toolbar.joined(separator: " · "))
+        }
+
+        // 2. Speak the selection (no model involved).
+        if let hit = await pressWhenReady("朗读") {
+            check("pressed 朗读", true, hit)
+            await settle(1.6)
+            check("speech started", model.speech.isSpeaking, "isSpeaking=\(model.speech.isSpeaking)")
+            model.stopSpeaking()
+            check("panel survives 朗读", panel.isVisible, "hasResult=\(model.hasResult)")
+        } else {
+            check("pressed 朗读", false, "button not found")
+        }
+
+        // 3. Translate, and watch the panel grow as tokens arrive.
+        if !panel.isVisible {
+            model.presentToolbar(for: selection)
+            panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
+                          interactive: false)
+            await settle(0.4)
+        }
+        let toolbarHeight = model.contentHeight
+        if let hit = await pressWhenReady("翻译") {
+            check("pressed 翻译", true, hit)
+        } else {
+            check("pressed 翻译", false, "button not found")
+        }
+        let translated = await waitUntil(60) {
+            if case .done = model.phase { return true }
+            if case .failed = model.phase { return true }
+            return false
+        }
+        let result = model.result
+        check("translate finished", translated, "phase=\(model.phase)")
+        check("translate produced text", !result.isEmpty, String(result.prefix(60)))
+        check("panel grew for the result", model.contentHeight > toolbarHeight + 20,
+              "\(Int(toolbarHeight)) → \(Int(model.contentHeight))")
+        check("panel stayed on screen", panelIsOnScreen(panel))
+
+        // 4. The result header replaces the chips; 关闭 must still work.
+        let header = AXDriver.titles()
+        check("result header has copy", header.contains { $0.contains("复制") }, header.joined(separator: " · "))
+        if await pressWhenReady("关闭") != nil {
+            await settle(0.4)
+            check("panel closed", !panel.isVisible)
+        } else {
+            check("pressed 关闭", false, "button not found")
+        }
+
+        // 5. Explain on the same selection.
+        model.presentToolbar(for: selection)
+        panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480), interactive: false)
+        await settle(0.5)
+        _ = await pressWhenReady("解释")
+        let explained = await waitUntil(60) {
+            if case .done = model.phase { return true }
+            if case .failed = model.phase { return true }
+            return false
+        }
+        check("explain finished", explained, "phase=\(model.phase)")
+        check("explain produced text", !model.result.isEmpty, String(model.result.prefix(60)))
+
+        // 6. Hammer the main action: five clicks, fast. A blocking resize or a
+        // deadlock would show up as a gap in the heartbeat.
+        model.presentToolbar(for: selection)
+        panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480), interactive: false)
+        await settle(0.5)
+        for _ in 0..<5 {
+            _ = await pressWhenReady("翻译", attempts: 3)
+            await settle(0.12)
+        }
+        _ = await waitUntil(60) {
+            if case .done = model.phase { return true }
+            if case .failed = model.phase { return true }
+            return false
+        }
+        // 7. The user's actual path: a live text selection, read through the
+        // same AX call the mouse monitor uses, plus the ⌃⌥T hot key.
+        let (document, fixture) = makeSelectionWindow()
+        await settle(0.7)
+        let selectionRead = SelectionReader.read(allowClipboardFallback: false)
+        check(
+            "AX reads a live selection",
+            selectionRead?.trimmed == "quick brown fox",
+            selectionRead?.trimmed ?? "nil"
+        )
+        if let selectionRead {
+            model.presentToolbar(for: selectionRead)
+            panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
+                          interactive: false)
+            await settle(0.4)
+            check("toolbar appears for a selection", panel.isVisible)
+
+            // Translate the live selection, then exercise the two write paths.
+            _ = await pressWhenReady("翻译")
+            let liveDone = await waitUntil(60) {
+                if case .done = model.phase { return true }
+                if case .failed = model.phase { return true }
+                return false
+            }
+            check("live selection translated", liveDone, "phase=\(model.phase)")
+            let liveResult = model.result
+
+            _ = await pressWhenReady("复制")
+            await settle(0.25)
+            check(
+                "copy puts the result on the pasteboard",
+                NSPasteboard.general.string(forType: .string) == liveResult,
+                NSPasteboard.general.string(forType: .string) ?? "nil"
+            )
+
+            _ = await pressWhenReady("替换")
+            await settle(0.6)
+            check(
+                "replace writes back into the source field",
+                fixture.string.contains(liveResult) && !fixture.string.contains("quick brown fox"),
+                fixture.string
+            )
+            check("replace closes the panel", !panel.isVisible)
+
+        }
+
+        // 8. Hot key delivery: post ⌃⌥T like the keyboard would. Re-assert
+        // focus first — writing back may have moved it, and the test must not
+        // conflate "focus lost" with "hot key broken".
+        document.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        fixture.setSelectedRange(NSRange(location: 4, length: 8))
+        await settle(0.5)
+        let beforeHotKey = SelectionReader.read(allowClipboardFallback: false)
+        check(
+            "selection readable before hot key",
+            beforeHotKey?.trimmed.isEmpty == false,
+            beforeHotKey?.trimmed ?? "nil"
+        )
+        postTranslateHotKey()
+        let hotKeyOpened = await waitUntil(6) { panel.isVisible }
+        check("⌃⌥T opens the panel", hotKeyOpened)
+        _ = await waitUntil(60) {
+            if case .done = model.phase { return true }
+            if case .failed = model.phase { return true }
+            return false
+        }
+        check("hot key path produced text", !model.result.isEmpty, String(model.result.prefix(40)))
+        _ = await pressWhenReady("关闭")
+        await settle(0.4)
+
+        // 9. The mouse path. A stray mouse-up is enough: the monitor only needs
+        // the event to fire, then it reads the focused element's selection.
+        document.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        fixture.setSelectedRange(NSRange(location: 4, length: 15))
+        await settle(0.5)
+        postMouseUp(inWindow: document)
+        let mouseOpened = await waitUntil(4) { panel.isVisible }
+        check("mouse-up on a selection opens the toolbar", mouseOpened)
+        if mouseOpened {
+            let toolbarAgain = AXDriver.titles()
+            check("mouse path shows the action chips", toolbarAgain.contains { $0.contains("翻译") })
+            _ = await pressWhenReady("关闭")
+            await settle(0.3)
+        }
+
+        document.orderOut(nil)
+
+        heartbeat.stop()
+        check("no main-thread stall over 350 ms", heartbeat.maxGap < 0.35,
+              String(format: "max gap %.0f ms", heartbeat.maxGap * 1000))
+
+        _ = AXDriver.press("关闭")
+        await settle(0.3)
+
+        let failures = checks.filter { !$0.ok }
+        for check in checks {
+            print("\(check.ok ? "ok  " : "FAIL")  \(check.name)\(check.detail.isEmpty ? "" : "  [\(check.detail)]")")
+        }
+        writeReport(passed: failures.isEmpty)
+        print(failures.isEmpty ? "UITEST PASSED" : "UITEST FAILED (\(failures.count))")
+        return failures.isEmpty ? 0 : 1
+    }
+
+    // MARK: - Helpers
+
+    /// SwiftUI rebuilds its AX tree around state changes; a single lookup can
+    /// land in that window. Retry briefly instead of failing the whole phase.
+    private static func pressWhenReady(_ name: String, attempts: Int = 12) async -> String? {
+        for _ in 0..<attempts {
+            if let hit = AXDriver.press(name) { return hit }
+            await settle(0.15)
+        }
+        return nil
+    }
+
+    private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+        checks.append((name, ok, detail))
+        if !ok { Log.error("uitest failed: \(name) \(detail)") }
+    }
+
+    private static func settle(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    private static func waitUntil(
+        _ seconds: Double,
+        _ condition: @escaping @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return condition()
+    }
+
+    /// A window with a real text selection, so AX has something to read that
+    /// is not the panel itself.
+    private static func makeSelectionWindow() -> (NSWindow, NSTextView) {
+        let window = NSWindow(
+            contentRect: NSRect(x: 260, y: 260, width: 420, height: 120),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Glint selection fixture"
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 120))
+        let textView = NSTextView(frame: scroll.bounds)
+        textView.string = "The quick brown fox jumps over the lazy dog."
+        textView.isEditable = true
+        scroll.documentView = textView
+        window.contentView = scroll
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        textView.setSelectedRange(NSRange(location: 4, length: 15))
+        return (window, textView)
+    }
+
+    /// Post a single mouse-up over the fixture window. CGEvent coordinates are
+    /// top-left based; NSScreen is bottom-left.
+    private static func postMouseUp(inWindow window: NSWindow) {
+        guard let source = CGEventSource(stateID: .hidSystemState),
+              let screen = NSScreen.main
+        else { return }
+        let cocoa = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        let global = CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y)
+        CGEvent(
+            mouseEventSource: source,
+            mouseType: .leftMouseUp,
+            mouseCursorPosition: global,
+            mouseButton: .left
+        )?.post(tap: .cghidEventTap)
+    }
+
+    /// Virtual key 17 is T. Posting through the HID tap exercises the same
+    /// Carbon hot key path as a physical key press.
+    private static func postTranslateHotKey() {
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        let down = CGEvent(keyboardEventSource: source, virtualKey: 17, keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: 17, keyDown: false)
+        down?.flags = [.maskControl, .maskAlternate]
+        up?.flags = [.maskControl, .maskAlternate]
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+    }
+
+    private static func panelIsOnScreen(_ panel: PanelController) -> Bool {
+        guard let screen = NSScreen.main else { return false }
+        return screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(panel.frame)
+    }
+
+    private static func writeReport(passed: Bool) {
+        let payload: [String: Any] = [
+            "passed": passed,
+            "maxGapMs": Int(heartbeat.maxGap * 1000),
+            "checks": checks.map { ["name": $0.name, "ok": $0.ok, "detail": $0.detail] },
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
+            try? data.write(to: URL(fileURLWithPath: "/tmp/glint-uitest.json"))
+        }
+    }
+
+    /// Fires from a background thread, so a frozen main thread cannot hide.
+    private static func startWatchdog(seconds: Double) {
+        Task.detached {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !FileManager.default.fileExists(atPath: "/tmp/glint-uitest.json") else { return }
+            let payload: [String: Any] = [
+                "passed": false,
+                "error": "main thread stalled for \(Int(seconds))s",
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: payload) {
+                try? data.write(to: URL(fileURLWithPath: "/tmp/glint-uitest-timeout.json"))
+            }
+            exit(2)
+        }
+    }
+}
+
+@MainActor
+final class Heartbeat {
+    private var timer: Timer?
+    private var last = Date()
+    private(set) var maxGap: TimeInterval = 0
+
+    func start() {
+        last = Date()
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let now = Date()
+            self.maxGap = max(self.maxGap, now.timeIntervalSince(self.last))
+            self.last = now
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
+/// AX calls on the app's own process execute the accessibility handler inline
+/// on the calling thread. SwiftUI asserts that thread is the main actor, so
+/// these *must* run on the main thread — doing them off-main crashes inside
+/// `MainActor.assumeIsolated`.
+@MainActor
+enum AXDriver {
+    static func titles() -> [String] {
+        collectButtons().map(\.label)
+    }
+
+    @discardableResult
+    static func press(_ needle: String) -> String? {
+        guard let hit = collectButtons().first(where: { $0.label.contains(needle) }) else {
+            return nil
+        }
+        let status = AXUIElementPerformAction(hit.element, kAXPressAction as CFString)
+        return status == .success ? hit.label : nil
+    }
+
+    private struct Found {
+        let element: AXUIElement
+        let label: String
+    }
+
+    private static func collectButtons() -> [Found] {
+        let app = AXUIElementCreateApplication(getpid())
+        var out: [Found] = []
+        walk(app, depth: 0, into: &out)
+        return out
+    }
+
+    private static func walk(_ element: AXUIElement, depth: Int, into out: inout [Found]) {
+        guard depth < 14 else { return }
+        if attribute(element, kAXRoleAttribute) == "AXButton" {
+            let parts = [
+                attribute(element, kAXTitleAttribute),
+                attribute(element, kAXDescriptionAttribute),
+                attribute(element, kAXHelpAttribute),
+            ].compactMap { $0 }.filter { !$0.isEmpty }
+            if !parts.isEmpty {
+                out.append(Found(element: element, label: parts.joined(separator: " · ")))
+            }
+        }
+        if let children = value(element, kAXChildrenAttribute) as? [AXUIElement] {
+            for child in children { walk(child, depth: depth + 1, into: &out) }
+        }
+    }
+
+    private static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &raw) == .success
+        else { return nil }
+        return raw
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) -> String? {
+        value(element, name) as? String
+    }
+}

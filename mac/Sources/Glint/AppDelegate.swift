@@ -1,0 +1,241 @@
+import AppKit
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let settings = AppSettings()
+    private lazy var panelModel = PanelModel(settings: settings)
+    private lazy var panel = PanelController(model: panelModel, settings: settings)
+    private let hotKeys = HotKeyCenter()
+    private let monitor = SelectionMonitor()
+
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: SettingsWindowController?
+    private var settingsModel: SettingsModel?
+    private var autoShowItem: NSMenuItem?
+    private var permissionItem: NSMenuItem?
+
+    // MARK: - Lifecycle
+
+    func applicationDidFinishLaunching(_: Notification) {
+        let args = ProcessInfo.processInfo.arguments
+        let isDemo = args.contains { $0.hasPrefix("--panel-demo") }
+        let isUITest = args.contains("--uitest")
+
+        buildStatusItem()
+        registerHotKeys()
+        startSelectionMonitor()
+
+        if isUITest {
+            Task { exit(await UITest.run(panel: panel, model: panelModel)) }
+            return
+        }
+
+        if !SelectionReader.isTrusted, !isDemo {
+            SelectionReader.requestTrust()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.openSettings()
+            }
+        }
+
+        if args.contains("--selfcheck") {
+            SelfCheck.run(hotKeys: hotKeys) { report in
+                print(report)
+                Log.error("selfcheck\n\(report)")
+            }
+            return
+        }
+
+        if isDemo {
+            runDemo(live: args.contains("--panel-demo-live"))
+        }
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        monitor.stop()
+        panelModel.stopSpeaking()
+    }
+
+    // MARK: - Status item
+
+    private func buildStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            button.image = NSImage(
+                systemSymbolName: "character.book.closed",
+                accessibilityDescription: "Glint"
+            )
+            button.image?.isTemplate = true
+            button.toolTip = "Glint · 选中文字后按 ⌃⌥T"
+        }
+
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.addItem(menuItem("翻译选区", #selector(translateSelection), "t"))
+        menu.addItem(menuItem("解释选区", #selector(explainSelection), "e"))
+        menu.addItem(menuItem("朗读选区", #selector(readSelection), "r"))
+        menu.addItem(.separator())
+
+        let auto = menuItem("选中后自动显示", #selector(toggleAutoShow), nil)
+        auto.state = settings.autoShowOnSelection ? .on : .off
+        autoShowItem = auto
+        menu.addItem(auto)
+
+        menu.addItem(.separator())
+        let permission = NSMenuItem(title: "辅助功能：未授权", action: #selector(requestPermission), keyEquivalent: "")
+        permission.target = self
+        permissionItem = permission
+        menu.addItem(permission)
+
+        menu.addItem(menuItem("设置…", #selector(openSettings), ","))
+        menu.addItem(menuItem("授予辅助功能权限…", #selector(requestPermission), nil))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("退出 Glint", #selector(quit), "q"))
+
+        item.menu = menu
+        statusItem = item
+    }
+
+    private func menuItem(_ title: String, _ action: Selector, _ key: String?) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key ?? "")
+        item.target = self
+        return item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        autoShowItem?.state = settings.autoShowOnSelection ? .on : .off
+        let trusted = SelectionReader.isTrusted
+        permissionItem?.title = trusted ? "辅助功能：已授权" : "辅助功能：未授权（点此修复）"
+        permissionItem?.isEnabled = !trusted
+    }
+
+    // MARK: - Hot keys
+
+    private func registerHotKeys() {
+        hotKeys.register(HotKeyCenter.translate) { [weak self] in
+            Log.info("hotkey translate")
+            self?.runSelection(.translate)
+        }
+        hotKeys.register(HotKeyCenter.explain) { [weak self] in
+            Log.info("hotkey explain")
+            self?.runSelection(.explain)
+        }
+        hotKeys.register(HotKeyCenter.readAloud) { [weak self] in
+            Log.info("hotkey read")
+            self?.speakSelection()
+        }
+    }
+
+    // MARK: - Selection monitor
+
+    private func startSelectionMonitor() {
+        monitor.allowClipboardFallback = { [weak self] in
+            self?.settings.clipboardFallback ?? false
+        }
+        monitor.shouldIgnore = { [weak self] point in
+            self?.panel.contains(point) ?? false
+        }
+        monitor.onSelection = { [weak self] selection in
+            guard let self, self.settings.autoShowOnSelection else { return }
+            self.show(selection: selection, action: nil)
+        }
+        monitor.start()
+    }
+
+    // MARK: - Actions
+
+    @objc private func translateSelection() { runSelection(.translate) }
+    @objc private func explainSelection() { runSelection(.explain) }
+
+    @objc private func readSelection() { speakSelection() }
+
+    @objc private func toggleAutoShow() {
+        settings.autoShowOnSelection.toggle()
+        autoShowItem?.state = settings.autoShowOnSelection ? .on : .off
+    }
+
+    @objc private func requestPermission() {
+        SelectionReader.requestTrust()
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let model = SettingsModel()
+            settingsModel = model
+            settingsWindow = SettingsWindowController(settings: settings, model: model)
+        }
+        settingsWindow?.show()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    private func runSelection(_ action: Action) {
+        guard requireAccessibility() else { return }
+        guard let selection = currentSelection(), selection.isUseful else {
+            NSSound.beep()
+            Log.info("no usable selection for \(action.rawValue)")
+            return
+        }
+        show(selection: selection, action: action)
+    }
+
+    private func speakSelection() {
+        guard requireAccessibility() else { return }
+        guard let selection = currentSelection(), selection.isUseful else {
+            NSSound.beep()
+            return
+        }
+        panelModel.speech.speak(
+            selection.trimmed, settings: settings, client: settings.client()
+        )
+    }
+
+    /// Say why nothing happened, in the panel, instead of beeping into the void.
+    @discardableResult
+    private func requireAccessibility() -> Bool {
+        guard !SelectionReader.isTrusted else { return true }
+        Log.error("selection requested without Accessibility trust")
+        panelModel.presentPermissionNotice()
+        panel.present(anchorAXRect: nil, fallbackPoint: NSEvent.mouseLocation)
+        return false
+    }
+
+    private func currentSelection() -> TextSelection? {
+        SelectionReader.read(allowClipboardFallback: settings.clipboardFallback)
+    }
+
+    private func show(selection: TextSelection, action: Action?) {
+        panelModel.presentToolbar(for: selection)
+        if let action { panelModel.run(action) }
+        panel.present(anchorAXRect: selection.axRect, fallbackPoint: NSEvent.mouseLocation)
+    }
+
+    // MARK: - Demo
+
+    private func runDemo(live: Bool) {
+        let sample = TextSelection(
+            text: "The quick brown fox jumps over the lazy dog.",
+            axRect: nil,
+            source: .accessibility
+        )
+        panelModel.presentToolbar(for: sample)
+        if !live && !ProcessInfo.processInfo.arguments.contains("--panel-demo-toolbar") {
+            panelModel.preview(
+                "敏捷的棕色狐狸跳过了那只懒狗。",
+                action: .translate,
+                latencyMS: 214
+            )
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let screen = NSScreen.main?.visibleFrame ?? .zero
+        panel.present(
+            anchorAXRect: nil,
+            fallbackPoint: CGPoint(x: screen.midX, y: screen.midY + 40),
+            interactive: false
+        )
+        if live {
+            panelModel.run(.translate)
+        }
+    }
+}

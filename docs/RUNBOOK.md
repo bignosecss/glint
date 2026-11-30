@@ -1,0 +1,169 @@
+# Runbook
+
+## First install
+
+```bash
+cp .env.example .env
+$EDITOR .env                  # GLINT_AUTH_TOKEN, GLINT_BIND, model file
+openssl rand -hex 24          # → GLINT_AUTH_TOKEN
+./scripts/fetch-model.sh
+docker compose --profile models up -d
+./scripts/wait-ready.sh
+./scripts/smoke.sh
+```
+
+Then on the Mac: build the app (`make app`), open it, 设置 → 服务器 → address
+`http://<host>:8787` and the same token → 测试连接.
+
+`GLINT_BIND=127.0.0.1` means only the homelab can reach the gateway. To use it
+from the Mac, either:
+
+- **Tailscale (recommended):** keep the bind on the Tailscale interface or put
+  `tailscale serve` in front. No port forwarding, and the address works away
+  from home.
+- **LAN:** set `GLINT_BIND=0.0.0.0` and set `GLINT_AUTH_TOKEN`. Do not expose it
+  to the internet without TLS in front.
+
+## Deploying a change
+
+```bash
+make deploy                 # builds glint/gateway:<git sha>, deploys, smokes
+make deploy --ref 2026-11   # optional label in the image tag
+```
+
+`deploy.sh` copies `state/current.env` to `state/previous.env` only after the new
+image builds, so a failed build never destroys your rollback point.
+
+## Rolling back
+
+```bash
+./scripts/rollback.sh --dry-run   # show the target revision
+make rollback                     # switch and verify with /readyz + smoke
+```
+
+Rollback restores the previous **image** and re-runs the stack. If the previous
+image was pruned locally, deploy that revision again instead.
+
+To make rollback meaningful over time, pin digests after verifying a stack:
+
+```bash
+./scripts/pin-images.sh           # writes GLINT_LLAMA_IMAGE=repo@sha256:…
+```
+
+Moving tags can be re-pointed; digests cannot.
+
+## Swapping the model
+
+1. Put the new GGUF in `./models`.
+2. Update `GLINT_MODEL_FILE` in `.env`.
+3. `docker compose --profile models up -d llama && ./scripts/wait-ready.sh 180`
+
+Anything that speaks OpenAI chat completions works: adjust `GLINT_LLM_BASE_URL`
+and `GLINT_LLM_MODEL`, then set `GLINT_LLM_PROVIDER=llamacpp` (the name means
+"OpenAI-compatible"; it is not llama.cpp-specific).
+
+Rough sizing for Q4_K_M: 4B ≈ 2.5 GB weights, 8k context adds ~0.5 GB. Set
+`GLINT_LLAMA_MEMORY` to weights plus headroom.
+
+## Reading the telemetry
+
+Logs are one JSON object per line. Useful fields: `request_id`, `method`,
+`path` (route template), `status`, `duration_ms`, `event`.
+
+```bash
+docker compose logs -f gateway | jq -c '{ts,event,path,status,duration_ms,request_id}'
+```
+
+A slow request can be followed end to end:
+
+```bash
+docker compose logs gateway | grep '"request_id":"ab12cd34ef56"'
+```
+
+Metrics on `/metrics`:
+
+| Metric | Meaning | Alert-worthy when |
+|---|---|---|
+| `glint_http_request_duration_seconds` | end-to-end latency by route | p95 climbing without traffic growth |
+| `glint_llm_first_token_seconds` | time to first token | p95 > 5 s: model thrashing or GPU evicted |
+| `glint_action_total{outcome="error"}` | failed actions | any sustained rate |
+| `glint_llm_output_chars_total` | output volume | sudden drops: model truncated or degraded |
+| `glint_tts_bytes_total` | audio produced | zero while `tts` profile is on |
+
+Start Prometheus with `docker compose --profile obs up -d prometheus`, then
+query at `http://127.0.0.1:9090`.
+
+## Verifying a change without clicking
+
+```bash
+make uitest        # build + install + self-driving UI test, exits non-zero on failure
+make selftest      # headless: health → capabilities → streaming translate → OK
+make smoke         # the gateway's HTTP contract, from the host running it
+```
+
+`make uitest` needs the app's configured gateway to be reachable, because it
+also translates for real. It prints every check with its evidence and the worst
+main-thread gap observed while five clicks were fired in a row.
+
+## Health semantics
+
+- `/healthz` — process alive. Never touches a dependency; safe as a container
+  liveness probe.
+- `/readyz` — can actually serve. Probes the model (and TTS when enabled) and
+  returns 503 while a model is still loading. This is what `wait-ready.sh` uses.
+- `/version` — which build is running, including `git_sha`.
+
+## Common problems
+
+**The panel does not appear.** Check Accessibility permission first (设置 →
+权限). Then confirm the app is running in the menu bar. The panel is a
+nonactivating window: it appears without stealing focus from the app you are
+reading.
+
+**"服务器地址无效" or connection errors.** `curl http://<host>:8787/readyz` from
+the Mac. If that fails, check `GLINT_BIND` and the Tailscale route. If it
+returns 503, the model is still loading — `docker compose logs llama`.
+
+**Translation is a stub prefix.** `GLINT_LLM_PROVIDER` is still `stub`. Set it to
+`llamacpp` and restart the gateway.
+
+**Speech reads with the wrong voice.** With `GLINT_TTS_MODE=none` the app uses
+the macOS voice for the target language. Set `tts_mode=openai`, start the `tts`
+profile, and point `GLINT_TTS_BASE_URL` at a server implementing
+`POST /v1/audio/speech`.
+
+**macOS asks for Accessibility after every rebuild.** TCC keys the grant to the
+code signature, and an ad-hoc signature changes on every build — so the toggle
+looks on while the new binary is not trusted. Fix it once with a stable
+self-signed identity:
+
+```bash
+mkdir -p ~/.glint-signing && cd ~/.glint-signing
+openssl req -x509 -newkey rsa:2048 -keyout glint.key -out glint.crt -days 3650 -nodes \
+  -subj "/CN=Glint Dev/O=Glint" -addext "keyUsage=digitalSignature" \
+  -addext "extendedKeyUsage=codeSigning"
+openssl pkcs12 -export -legacy -out glint.p12 -inkey glint.key -in glint.crt \
+  -name "Glint Dev" -passout pass:glint
+security import glint.p12 -k ~/Library/Keychains/login.keychain-db -P glint \
+  -T /usr/bin/codesign -T /usr/bin/security
+security add-trusted-cert -r trustRoot -p codeSign \
+  -k ~/Library/Keychains/login.keychain-db glint.crt
+tccutil reset Accessibility app.glint   # clear the stale grant, then re-grant once
+```
+
+`scripts/bundle-app.sh` prefers that identity automatically (override with
+`GLINT_SIGN_IDENTITY`). After this, rebuilds keep the grant. To remove it:
+`security delete-identity -c "Glint Dev" -Z`. Answers to the two questions this
+raises: because the old grants were tied to previous signatures, and because
+the app silently beeped instead of saying so — that second one is now fixed:
+`⌃⌥T` without permission shows a panel with a button to open the right settings
+pane.
+
+**Requests fail with "App Transport Security policy requires a secure
+connection".** The app's Info.plist allows plain HTTP loads because the gateway
+is a user-configured private host; if you rebuild the bundle with your own
+Info.plist, keep `NSAppTransportSecurity → NSAllowsArbitraryLoads`.
+
+**Selected text is ignored in one particular app.** That app does not publish
+`AXSelectedText`. Enable the clipboard fallback in settings if you accept the
+trade-off, and never in a password manager.

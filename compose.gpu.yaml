@@ -1,0 +1,22 @@
+# GPU override: docker compose -f compose.yaml -f compose.gpu.yaml --profile models up -d
+# Needs the NVIDIA container toolkit on the host. Without a GPU, the CPU image
+# serves a 4B Q4 model at roughly 8–20 tok/s, which is enough for short
+# translations but noticeable for long explanations.
+services:
+  llama:
+    image: ${GLINT_LLAMA_IMAGE_CUDA:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    gpus: all
+    command:
+      - --model
+      - /models/${GLINT_MODEL_FILE}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "${GLINT_CTX_SIZE:-8192}"
+      - --parallel
+      - "2"
+      - --jinja
+      - --n-gpu-layers
+      - "999"

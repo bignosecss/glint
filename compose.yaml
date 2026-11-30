@@ -1,0 +1,127 @@
+name: glint
+
+# Three independent roles, started in the combinations you actually need:
+#   default            gateway only (stub or remote model server)
+#   --profile models   + llama.cpp model server
+#   --profile tts      + OpenAI-compatible speech server
+#   --profile obs      + Prometheus
+# Nothing here holds state except the model directory and the metrics volume.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  gateway:
+    build:
+      context: ./gateway
+    image: ${GLINT_GATEWAY_IMAGE:-glint/gateway:dev}
+    env_file:
+      - .env
+    environment:
+      # Service names, not host ports: the gateway talks over the compose network.
+      GLINT_LLM_BASE_URL: http://llama:8080/v1
+      GLINT_TTS_BASE_URL: ${GLINT_TTS_BASE_URL:-http://tts:8000/v1}
+    ports:
+      # Loopback by default. Put Tailscale (or Caddy) in front for remote use,
+      # or set GLINT_BIND=0.0.0.0 on a trusted LAN.
+      - "${GLINT_BIND:-127.0.0.1}:${GLINT_PORT:-8787}:8787"
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz', timeout=2)"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  llama:
+    image: ${GLINT_LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    profiles: ["models"]
+    command:
+      - --model
+      - /models/${GLINT_MODEL_FILE}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "${GLINT_CTX_SIZE:-8192}"
+      - --parallel
+      - "2"
+      - --jinja
+    volumes:
+      - ${GLINT_MODELS_DIR:-./models}:/models:ro
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          # Enough for a 4B Q4 model plus 8k context. Raise for larger models.
+          memory: ${GLINT_LLAMA_MEMORY:-8G}
+
+  tts:
+    # Kokoro with the misaki Chinese G2P. Prebuilt TTS servers phonemise via
+    # espeak, which has no Mandarin, so Chinese came out as a 500.
+    build:
+      context: ./tts
+    image: ${GLINT_TTS_IMAGE:-glint/tts:dev}
+    profiles: ["tts"]
+    # The model weights are fetched from Hugging Face on first use. On a host
+    # that reaches the internet through a local proxy, the container needs the
+    # host network namespace. It binds only the compose bridge address.
+    network_mode: host
+    environment:
+      HF_HUB_CACHE: /cache
+      TTS_BIND: ${GLINT_TTS_BIND:-172.18.0.1}
+      HTTP_PROXY: ${GLINT_PROXY_URL:-}
+      HTTPS_PROXY: ${GLINT_PROXY_URL:-}
+    volumes:
+      - ${GLINT_TTS_CACHE:-./tts-cache}:/cache
+    command:
+      - uvicorn
+      - app:app
+      - --host
+      - ${GLINT_TTS_BIND:-172.18.0.1}
+      - --port
+      - "8000"
+    restart: unless-stopped
+    logging: *logging
+    deploy:
+      resources:
+        limits:
+          # torch CPU plus an 82M model; the weights live in the volume.
+          memory: 4G
+
+  prometheus:
+    image: ${GLINT_PROM_IMAGE:-prom/prometheus:v3}
+    profiles: ["obs"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  prometheus-data:
