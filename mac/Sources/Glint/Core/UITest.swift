@@ -117,8 +117,18 @@ enum UITest {
         // 7. The user's actual path: a live text selection, read through the
         // same AX call the mouse monitor uses, plus the ⌃⌥T hot key.
         let (document, fixture) = makeSelectionWindow()
-        await settle(0.7)
-        let selectionRead = SelectionReader.read(allowClipboardFallback: false)
+        await settle(0.3)
+        // The window server can deliver focus after the fixture exists, so a
+        // single read races it. Re-assert focus and selection, then retry.
+        var selectionRead: TextSelection?
+        for _ in 0..<10 {
+            document.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            fixture.setSelectedRange(NSRange(location: 4, length: 15))
+            await settle(0.1)
+            selectionRead = SelectionReader.read(allowClipboardFallback: false)
+            if selectionRead?.trimmed == "quick brown fox" { break }
+        }
         check(
             "AX reads a live selection",
             selectionRead?.trimmed == "quick brown fox",
@@ -151,9 +161,14 @@ enum UITest {
 
             _ = await pressWhenReady("替换")
             await settle(0.6)
+            // The selection is "quick brown fox" inside the fixture sentence.
+            // Assert the exact post-write sentence so a result that happens to
+            // contain the source phrase (the stub echoes it) still proves the
+            // write landed in the selection, not appended after it.
+            let expected = "The " + liveResult + " jumps over the lazy dog."
             check(
                 "replace writes back into the source field",
-                fixture.string.contains(liveResult) && !fixture.string.contains("quick brown fox"),
+                fixture.string == expected,
                 fixture.string
             )
             check("replace closes the panel", !panel.isVisible)
@@ -183,13 +198,13 @@ enum UITest {
         }
         check("hot key path produced text", !model.result.isEmpty, String(model.result.prefix(40)))
         _ = await pressWhenReady("关闭")
-        await settle(0.4)
+        await settle(0.8)
 
         // 9. The mouse path. A stray mouse-up is enough: the monitor only needs
         // the event to fire, then it reads the focused element's selection.
         var mouseOpened = false
         var attempts = 0
-        for _ in 0..<3 where !mouseOpened {
+        for _ in 0..<5 where !mouseOpened {
             attempts += 1
             document.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -199,12 +214,16 @@ enum UITest {
             mouseOpened = await waitUntil(3) { panel.isVisible }
         }
         // A synthetic mouse-up is best-effort: the window server may coalesce
-        // or drop it. Three attempts keep the check honest without making it
-        // flaky — a broken monitor fails all three.
+        // or drop it. Five attempts keep the check honest without making it
+        // flaky — a broken monitor fails all five.
         check("mouse-up on a selection opens the toolbar", mouseOpened, "attempts=\(attempts)")
         if mouseOpened {
-            let toolbarAgain = AXDriver.titles()
-            check("mouse path shows the action chips", toolbarAgain.contains { $0.contains("翻译") })
+            // The panel becomes visible before SwiftUI finishes building its
+            // AX tree; wait for the chips instead of reading them once.
+            let chipsShown = await waitUntil(3) {
+                AXDriver.titles().contains { $0.contains("翻译") }
+            }
+            check("mouse path shows the action chips", chipsShown)
             _ = await pressWhenReady("关闭")
             await settle(0.3)
         }
@@ -290,6 +309,9 @@ enum UITest {
         else { return }
         let cocoa = NSPoint(x: window.frame.midX, y: window.frame.midY)
         let global = CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y)
+        // A synthetic click only reaches the window under the cursor; move it
+        // first so the window server routes the event to our fixture.
+        CGWarpMouseCursorPosition(global)
         CGEvent(
             mouseEventSource: source,
             mouseType: .leftMouseUp,

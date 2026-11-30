@@ -1,7 +1,9 @@
 """Text-to-speech adapters.
 
 ``openai`` targets the widely-implemented ``POST /audio/speech`` shape, so
-Kokoro-based servers (speaches, kokoro-fastapi) and OpenAI itself are drop-in.
+any server speaking it is drop-in — but the server must phonemise Mandarin
+itself: prebuilt ones that lean on espeak (speaches among them) fail Chinese
+requests, which is why the repo ships its own tts/ wrapper (docs/RUNBOOK.md).
 ``none`` keeps the endpoint present but disabled, which the Mac app detects
 via ``/v1/capabilities`` and replaces with the system voice.
 """

@@ -63,7 +63,7 @@ POST /v1/tts           {text, voice, speed, format} → audio bytes
 GET  /metrics          Prometheus
 ```
 
-Streaming responses are `text/event-stream` with three event types:
+Streaming responses are `text/event-stream` with these event types:
 
 ```
 data: {"type":"start","request_id":"…"}

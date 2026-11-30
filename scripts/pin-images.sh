@@ -8,6 +8,11 @@
 # overnight. Run this after you have verified a stack, then deploy with
 #   ./scripts/deploy.sh --profile models
 # which picks up state/pinned.env via compose's env files.
+#
+# Only pulled images can be pinned. GLINT_GATEWAY_IMAGE and GLINT_TTS_IMAGE
+# are built from this tree (compose `build:`), so there is no remote digest;
+# a skip for those is printed, not silent, and rollback for them means
+# rebuilding from the checked-out source, not re-pulling.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,8 +47,11 @@ print(digest or "")
 }
 
 pin GLINT_LLAMA_IMAGE "${GLINT_LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}"
-pin GLINT_GATEWAY_IMAGE "${GLINT_GATEWAY_IMAGE:-glint/gateway:dev}" || true
-pin GLINT_PROM_IMAGE "${GLINT_PROM_IMAGE:-prom/prometheus:v3}" || true
+pin GLINT_PROM_IMAGE "${GLINT_PROM_IMAGE:-prom/prometheus:v3}"
+# Built-locally images have no registry digest; a skip is expected and stated,
+# so rollback's honest scope stays visible in the output.
+pin GLINT_GATEWAY_IMAGE "${GLINT_GATEWAY_IMAGE:-glint/gateway:dev}" || \
+    echo "skipped GLINT_GATEWAY_IMAGE (${GLINT_GATEWAY_IMAGE:-glint/gateway:dev}): built locally (compose build: ./gateway), no digest to pin — rollback for it rebuilds from the checkout" >&2
 
 echo "wrote ${OUT}" >&2
 cat "$OUT"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import create_app
@@ -65,3 +66,15 @@ async def test_metrics_are_exposed(client: AsyncClient) -> None:
     assert "glint_action_total" in body
     # Route templates, not raw paths, keep cardinality bounded.
     assert 'route="/v1/translate"' in body
+
+
+def test_openai_tts_without_base_url_refuses_to_start():
+    # The gateway must fail at startup with an error that names the knob, not
+    # fall back to an unreachable default (the old http://tts:8880/v1).
+    with pytest.raises(RuntimeError, match="GLINT_TTS_BASE_URL"):
+        create_app(make_settings(tts_mode="openai", tts_base_url=""))
+
+
+def test_openai_tts_with_base_url_starts():
+    app = create_app(make_settings(tts_mode="openai", tts_base_url="http://127.0.0.1:8000/v1"))
+    assert app is not None

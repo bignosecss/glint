@@ -33,6 +33,17 @@ def build_llm(settings: Settings) -> ChatProvider:
 def build_tts(settings: Settings) -> TTSProvider:
     if settings.tts_mode == "none":
         return DisabledTTSProvider()
+    if not settings.tts_base_url.strip():
+        # Fail at startup, not on the first read-aloud: the original default
+        # pointed at a compose name that never resolves, so the failure only
+        # surfaced as a connection error at request time.
+        raise RuntimeError(
+            "GLINT_TTS_BASE_URL is not set, but GLINT_TTS_MODE=openai needs a "
+            "speech server address (e.g. http://<host>:8000/v1). The tts "
+            "compose service runs on the host network, so the service name "
+            "does not resolve; point at the address tts binds (GLINT_TTS_BIND, "
+            "see .env.example and docs/RUNBOOK.md)."
+        )
     return OpenAISpeechProvider(
         settings.tts_base_url,
         settings.tts_api_key,

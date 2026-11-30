@@ -134,3 +134,41 @@ monitor for up to ~0.5 s. Retries are cancelled by the next click.
 milliseconds to appear; warm apps and native apps read on the first attempt.
 The alternative — requiring the clipboard fallback — sends a synthetic ⌘C and
 mutates the pasteboard, which is why it stays opt-in.
+
+## Update 2026-11-30
+
+Measurements have drifted since some entries above were written: the app
+binary is now 954,208 bytes (~950 KB), not ~800 KB, and the TTS port is 8000,
+not 8880. See docs/audit/doc-drift.md for the audit and evidence.
+
+## 0013 — Explicit TTS addressing, no unreachable defaults
+
+**Context.** The tts service runs on the host network (proxy access), so the
+compose service name never resolves from the gateway container. The gateway
+still defaulted to `http://tts:8880/v1` (config) and `http://tts:8000/v1`
+(compose) — both unreachable, twice wrong in the config case, and the failure
+surfaced only as a connection error at read-aloud time. The audit
+(docs/audit/doc-drift.md) recorded this as a product gap.
+
+**Decision.** No default address. `GLINT_TTS_MODE=openai` without
+`GLINT_TTS_BASE_URL` makes the gateway refuse to start with an error naming
+the variable; compose no longer invents an address; `.env.example` and the
+runbook explain how to find the real bridge address instead of assuming
+`172.18.0.1`.
+
+**Trade.** A misconfigured stack now crash-loops at startup instead of
+degrading to no speech. The error names the fix, and `tts_mode=none` (the
+default, and what `make dev` uses) is unaffected.
+
+## 0014 — `make clean` keeps the rollback state
+
+**Context.** `make clean` deleted `state/current.env` and
+`state/previous.env` on every run, destroying the rollback point
+`make rollback` depends on — and CLAUDE.md could only warn agents not to run
+it, which nothing enforced.
+
+**Decision.** `make clean` leaves `state/` alone by default;
+`CLEAN_STATE=1` is the explicit opt-in that removes those two files.
+
+**Trade.** `make clean` no longer returns the tree to a fully pristine state
+without a flag; the help line and this entry document that.

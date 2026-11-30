@@ -36,7 +36,12 @@ class Settings(BaseSettings):
     # "none" disables the endpoint (503) and the Mac app falls back to the
     # system voice. "openai" speaks POST /audio/speech.
     tts_mode: Literal["none", "openai"] = "none"
-    tts_base_url: str = "http://tts:8880/v1"
+    # No default on purpose. The original default (http://tts:8880/v1) was
+    # wrong twice: port 8880 exists nowhere in the tree, and the compose
+    # service name does not resolve because tts runs on the host network. An
+    # unset address with tts_mode=openai is a startup error that names this
+    # knob instead of an unreachable guess (see build_tts).
+    tts_base_url: str = ""
     tts_api_key: str = "local"
     tts_model: str = "kokoro"
     tts_voice: str = "af_heart"

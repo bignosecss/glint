@@ -27,8 +27,8 @@ from the Mac, either:
 ## Deploying a change
 
 ```bash
-make deploy                 # builds glint/gateway:<git sha>, deploys, smokes
-make deploy --ref 2026-11   # optional label in the image tag
+make deploy                        # builds glint/gateway:<git sha>, deploys, smokes
+./scripts/deploy.sh --ref 2026-11  # optional label in the image tag
 ```
 
 `deploy.sh` copies `state/current.env` to `state/previous.env` only after the new
@@ -49,6 +49,11 @@ To make rollback meaningful over time, pin digests after verifying a stack:
 ```bash
 ./scripts/pin-images.sh           # writes GLINT_LLAMA_IMAGE=repo@sha256:…
 ```
+
+The llama and prometheus images are pulled, so they pin. The gateway and tts
+images are built from this tree, so the script prints a skip for them instead
+of a digest — rollback for those two is a rebuild from the checked-out source,
+not a re-pull.
 
 Moving tags can be re-pointed; digests cannot.
 
@@ -106,8 +111,16 @@ Chinese requests failed with `language "zh" is not supported`.
   synthesis is 1–2 s per sentence on CPU.
 - If the host reaches Hugging Face through a local proxy, set `GLINT_PROXY_URL`.
   The container uses host networking for that reason, and binds only the
-  compose bridge address (`GLINT_TTS_BIND`, default `172.18.0.1`), so neither
-  the LAN nor Tailscale can reach it.
+  address `GLINT_TTS_BIND` names, so neither the LAN nor Tailscale can reach
+  it. Set `GLINT_TTS_BIND` explicitly to this stack's docker bridge gateway
+  address: list the compose network with
+  `docker network ls --filter label=com.docker.compose.project=glint`, then
+  `docker network inspect <that network>` prints the address as `Gateway`.
+  Docker assigns subnets sequentially, so 172.18.0.1 is correct only when this
+  stack's network owns the 172.18.0.0/16 subnet. Point `GLINT_TTS_BASE_URL` at
+  that same address as seen from the compose network, e.g.
+  `http://172.18.0.1:8000/v1`; with `GLINT_TTS_MODE=openai` and no address the
+  gateway refuses to start and names the variable.
 - The cache must be writable by uid 1000 (the image's user):
 
   ```bash
@@ -121,6 +134,7 @@ Chinese requests failed with `language "zh" is not supported`.
 make uitest        # build + install + self-driving UI test, exits non-zero on failure
 make selftest      # headless: health → capabilities → streaming translate → OK
 make smoke         # the gateway's HTTP contract, from the host running it
+make docs-check    # README/docs claims (paths, ports, routes, make targets, env vars) vs the tree
 ```
 
 `make uitest` needs the app's configured gateway to be reachable, because it

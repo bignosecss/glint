@@ -2,7 +2,7 @@
 
 Select text anywhere on the Mac, get a translation or an explanation in a small
 floating panel, and have it read aloud. The models run on your homelab; the Mac
-runs a ~800 KB menu bar app with no Electron, no cache, and no Dock icon.
+runs a ~950 KB menu bar app with no Electron, no cache, and no Dock icon.
 
 ```
   ┌────────────── Mac ───────────────┐        ┌──────────── homelab ────────────┐
@@ -10,7 +10,7 @@ runs a ~800 KB menu bar app with no Electron, no cache, and no Dock icon.
   │  · reads the selection via AX    │ ─────► │  /v1/translate /explain /tts    │
   │  · Liquid Glass panel            │  SSE   │        │                        │
   │  · system voice as TTS fallback  │ ◄───── │        ├── llama.cpp :8080       │
-  └──────────────────────────────────┘        │        └── tts :8880 (optional)  │
+  └──────────────────────────────────┘        │        └── tts :8000 (optional)  │
                                               └─────────────────────────────────┘
 ```
 
@@ -21,8 +21,10 @@ runs a ~800 KB menu bar app with no Electron, no cache, and no Dock icon.
 - **Selection toolbar** — select text in any app, a glass panel appears above it
   with 翻译 / 解释 / 朗读 / 修正.
 - **Hot keys** — `⌃⌥T` translate, `⌃⌥E` explain, `⌃⌥R` read aloud.
-- **Streaming** — tokens render as they arrive. Measured on an 8-core CPU box:
-  first characters in about a second, a full sentence in 2–3 s.
+- **Streaming** — tokens render as they arrive. On the 8-core CPU box this was
+  first measured on, first characters took about a second and a full sentence
+  2–3 s; expect your numbers to differ. Watch `glint_llm_first_token_seconds`
+  for what your setup actually does.
 - **Replace in place** — write the result back over the selection via the
   Accessibility API.
 - **Speech** — server TTS when configured, otherwise the built-in system voice.
@@ -33,7 +35,7 @@ runs a ~800 KB menu bar app with no Electron, no cache, and no Dock icon.
 ## Install the app
 
 ```bash
-make app && make install     # ~/Applications/Glint.app, ~800 KB
+make app && make install     # ~/Applications/Glint.app, ~950 KB
 open ~/Applications/Glint.app
 ```
 
@@ -85,7 +87,7 @@ What is deliberately **not** in git:
 
 | Path | Why |
 |---|---|
-| `models/`, `tts-cache/` | weights, 2–3 GB, reproducible with `scripts/fetch-model.sh` |
+| `models/`, `tts-cache/` | weights, 2–3 GB; `models/` comes back with `scripts/fetch-model.sh`, `tts-cache/` on first TTS use |
 | `.env`, `state/` | live secrets (bearer token) and the last deploy |
 | `build/`, `mac/.build/`, `.venv/` | build output |
 
@@ -99,7 +101,8 @@ compose.yaml            gateway (+ optional models / tts / prometheus profiles)
 compose.gpu.yaml        GPU override for llama.cpp
 gateway/                FastAPI service: adapters, prompts, streaming, metrics
 mac/                    SwiftPM app: selection, panel, settings
-scripts/                deploy, rollback, smoke, wait-ready, fetch-model, pin
+tts/                    Kokoro TTS wrapper (OpenAI speech shape, Chinese G2P)
+scripts/                deploy, rollback, smoke, wait-ready, fetch-model, pin, docs-check, app bundling, uitest
 observability/          Prometheus scrape config
 docs/                   architecture, runbook, decisions
 ```
@@ -108,7 +111,8 @@ docs/                   architecture, runbook, decisions
 
 | Command | Does |
 |---|---|
-| `make check` | lint + tests (what CI should run) |
+| `make check` | lint + tests + docs-check (what CI should run) |
+| `make docs-check` | assert README/docs claims (paths, ports, routes, make targets, env vars) against the tree; read-only | |
 | `make up-models` | start gateway + model server, wait for readiness |
 | `make deploy` | build an image tagged with the git revision, deploy, smoke-test, rotate rollback state |
 | `make rollback` | return to the previous image and verify it |
