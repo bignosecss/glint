@@ -11,6 +11,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+source "$ROOT/scripts/deploy-lib.sh"
 
 REF=""
 DRY_RUN=0
@@ -27,6 +28,7 @@ done
 
 [[ -f .env ]] || { echo "missing .env — copy .env.example first" >&2; exit 1; }
 set -a; source .env; set +a
+clear_state_env
 
 REV="$(git rev-parse --short HEAD 2>/dev/null || echo "local-$(date +%Y%m%d%H%M)")"
 [[ -n "$REF" ]] && REV="${REF}-${REV}"
@@ -62,6 +64,8 @@ EOF
 echo "→ starting stack"
 docker compose --env-file .env --env-file state/current.env \
     ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} up -d --remove-orphans
+
+assert_deployed_image "$IMAGE" --env-file .env --env-file state/current.env
 
 ./scripts/wait-ready.sh 120
 ./scripts/smoke.sh
