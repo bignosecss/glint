@@ -32,6 +32,7 @@ services:
       # Set by deploy.sh via state/current.env, so /version names the build
       # that is actually running and rollback can be checked against it.
       GLINT_GIT_SHA: ${GLINT_REV:-dev}
+      GLINT_VERSION: ${GLINT_VERSION:-dev}
     ports:
       # Loopback by default. Put Tailscale (or Caddy) in front for remote use,
       # or set GLINT_BIND=0.0.0.0 on a trusted LAN.

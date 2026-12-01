@@ -31,6 +31,7 @@ set -a; source .env; set +a
 REV="$(git rev-parse --short HEAD 2>/dev/null || echo "local-$(date +%Y%m%d%H%M)")"
 [[ -n "$REF" ]] && REV="${REF}-${REV}"
 IMAGE="glint/gateway:${REV}"
+VERSION="$("$ROOT/scripts/version.sh")"
 mkdir -p state
 
 PROFILE_ARGS=()
@@ -54,6 +55,7 @@ fi
 cat > state/current.env <<EOF
 GLINT_GATEWAY_IMAGE=${IMAGE}
 GLINT_REV=${REV}
+GLINT_VERSION=${VERSION}
 GLINT_DEPLOYED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
 

@@ -49,7 +49,7 @@ async def test_capabilities_drive_the_client_ui(client: AsyncClient) -> None:
 async def test_version_exposes_build_identity(client: AsyncClient) -> None:
     body = (await client.get("/version")).json()
     assert body["llm_provider"] == "stub"
-    assert body["version"] == "0.1.0"
+    assert body["version"] == "dev"
 
 
 async def test_tts_is_explicitly_disabled(client: AsyncClient) -> None:
