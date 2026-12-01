@@ -16,6 +16,8 @@ enum UITest {
     private static let selection = TextSelection(
         text: "The quick brown fox jumps over the lazy dog.",
         axRect: nil,
+        elementFrame: nil,
+        fallbackPoint: nil,
         source: .accessibility
     )
 
@@ -138,13 +140,16 @@ enum UITest {
         await settle(0.3)
         // The window server can deliver focus after the fixture exists, so a
         // single read races it. Re-assert focus and selection, then retry.
+        let releasePoint = NSPoint(x: 640, y: 420)
         var selectionRead: TextSelection?
         for _ in 0..<10 {
             document.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             fixture.setSelectedRange(NSRange(location: 4, length: 15))
             await settle(0.1)
-            selectionRead = SelectionReader.read(allowClipboardFallback: false)
+            selectionRead = SelectionReader.read(
+                allowClipboardFallback: false, at: releasePoint
+            )
             if selectionRead?.trimmed == "quick brown fox" { break }
         }
         check(
@@ -152,6 +157,26 @@ enum UITest {
             selectionRead?.trimmed == "quick brown fox",
             selectionRead?.trimmed ?? "nil"
         )
+        check(
+            "selection keeps the mouse-up point",
+            selectionRead?.fallbackPoint == releasePoint,
+            String(describing: selectionRead?.fallbackPoint)
+        )
+        if let frame = selectionRead?.elementFrame {
+            let cocoa = SelectionReader.cocoaRect(fromAX: frame)
+            check(
+                "AX exposes the focused element's frame",
+                cocoa.insetBy(dx: -8, dy: -8).contains(
+                    NSPoint(x: document.frame.midX, y: document.frame.midY)
+                ),
+                String(
+                    format: "%.0f,%.0f %.0fx%.0f",
+                    cocoa.minX, cocoa.minY, cocoa.width, cocoa.height
+                )
+            )
+        } else {
+            check("AX exposes the focused element's frame", false, "nil")
+        }
         if let selectionRead {
             model.presentToolbar(for: selectionRead)
             panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
@@ -248,7 +273,44 @@ enum UITest {
 
         document.orderOut(nil)
 
-        // 10. A borderless panel has no title bar, so dragging its blank
+        // 10. A point anchor — what a Chromium selection falls back to when
+        // the app reports no range bounds — sits on the mouse-up point, not
+        // on a pointer that moved while the selection was read. The element
+        // frame names the screen the selection lives on.
+        _ = await pressWhenReady("关闭")
+        await settle(0.3)
+        warpCursor(to: NSPoint(x: 300, y: 700))
+        let screenHeight = NSScreen.main?.frame.height ?? 900
+        let elementAXRect = CGRect(
+            x: document.frame.minX,
+            y: screenHeight - document.frame.maxY,
+            width: document.frame.width,
+            height: document.frame.height
+        )
+        model.presentToolbar(for: selection)
+        panel.present(
+            anchorAXRect: nil,
+            fallbackPoint: releasePoint,
+            elementAXRect: elementAXRect,
+            interactive: false
+        )
+        await settle(0.4)
+        let anchored = panel.frame
+        check(
+            "point anchor follows the mouse-up point",
+            abs(anchored.midX - releasePoint.x) <= 2
+                && abs(anchored.maxY - (releasePoint.y - 12)) <= 2,
+            String(
+                format: "frame %.0fx%.0f at %.0f,%.0f, release %.0f,%.0f, cursor %.0f,%.0f",
+                anchored.width, anchored.height, anchored.minX, anchored.minY,
+                releasePoint.x, releasePoint.y,
+                NSEvent.mouseLocation.x, NSEvent.mouseLocation.y
+            )
+        )
+        _ = await pressWhenReady("关闭")
+        await settle(0.3)
+
+        // 11. A borderless panel has no title bar, so dragging its blank
         // background is the only way to move it. The drag loop takes a moment
         // to start following the cursor, so measure the travel that landed
         // rather than the exact distance posted.
@@ -344,6 +406,13 @@ enum UITest {
         NSApp.activate(ignoringOtherApps: true)
         textView.setSelectedRange(NSRange(location: 4, length: 15))
         return (window, textView)
+    }
+
+    /// Move the pointer without generating a click. CGEvent coordinates are
+    /// top-left based; NSScreen is bottom-left.
+    private static func warpCursor(to cocoa: NSPoint) {
+        guard let screen = NSScreen.main else { return }
+        CGWarpMouseCursorPosition(CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y))
     }
 
     /// Post a single mouse-up over the fixture window. CGEvent coordinates are

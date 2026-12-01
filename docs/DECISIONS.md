@@ -237,3 +237,26 @@ the last release; that is deliberate, because a green `make check` has never
 proven the panel. Deriving the version from git means a shallow clone or an
 exported tarball has no tag to describe and falls back to `dev`/`0.0.0`;
 builds from a real checkout are exact.
+
+## 0018 — With no selection rect, anchor on the mouse-up point
+
+**Context.** Chromium (Chrome, Electron) exposes the selected text and the
+focused element's frame, but reports a zero-size rect for
+`AXBoundsForRange` in the accessibility mode a third-party client gets, and it
+will not switch to its full mode on request (`AXEnhancedUserInterface` answers
+`kAXErrorNotImplemented`). The panel had no rect to use in Chrome and anchored
+on `NSEvent.mouseLocation` at presentation time — after the 0.12–0.54 s retry
+window from decision 0012. Any pointer movement in that window moved the panel,
+including to another display: measured from the screen recordings, the panel sat
+centred under the pointer, not under the selected text.
+
+**Decision.** `SelectionMonitor` captures the release point and carries it on the
+`TextSelection`; `PanelController` anchors a point anchor there, not on the live
+pointer, and keeps that anchor on the screen named by the focused element's
+frame. The hot-key path, which has no release event, keeps the pointer position
+at the moment of the action.
+
+**Trade.** In Chromium the panel sits at the end of the selection rather than
+beside the selected line, because the rect is still unavailable. In exchange a
+pointer that wanders after the selection can no longer open the panel on another
+display. Native apps report the rect and keep the exact placement.

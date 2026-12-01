@@ -17,6 +17,10 @@ final class SelectionMonitor {
     func start() {
         stop()
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] _ in
+            // Capture the release point now, not when the panel presents.
+            // Apps that expose no selection rect are anchored here, and the
+            // read below may take a few hundred milliseconds — long enough for
+            // a hand to carry the pointer to another display.
             let point = NSEvent.mouseLocation
             Task { @MainActor in self?.scheduleRead(at: point) }
         }
@@ -60,7 +64,8 @@ final class SelectionMonitor {
         let work = DispatchWorkItem { [weak self] in
             guard let self, expected == self.generation else { return }
             if let selection = SelectionReader.read(
-                allowClipboardFallback: self.allowClipboardFallback()
+                allowClipboardFallback: self.allowClipboardFallback(),
+                at: point
             ), selection.isUseful {
                 Log.debug(
                     "mouse-up selection \(selection.source.rawValue) \(selection.trimmed.count) chars"

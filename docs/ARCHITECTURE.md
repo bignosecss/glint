@@ -81,8 +81,8 @@ Non-streaming requests return `{"text","request_id","model","latency_ms"}`.
 
 | Module | Responsibility |
 |---|---|
-| `Selection/SelectionReader` | AX selection, bounds, secure-field guard, clipboard fallback |
-| `Selection/SelectionMonitor` | global mouse-up → debounced selection read |
+| `Selection/SelectionReader` | AX selection, bounds, element frame, secure-field guard, clipboard fallback |
+| `Selection/SelectionMonitor` | global mouse-up → debounced selection read; carries the release point |
 | `Selection/HotKey` | Carbon system-wide shortcuts |
 | `UI/PanelController` | window geometry, glass backdrop, dismissal |
 | `UI/PanelModel` | phases, streaming, cancellation |
@@ -91,7 +91,7 @@ Non-streaming requests return `{"text","request_id","model","latency_ms"}`.
 | `Core/Speech` | sentence chunking, server TTS, system-voice fallback |
 | `Core/Settings` | preferences |
 
-Two decisions worth knowing:
+A few decisions worth knowing:
 
 **The window sizes from SwiftUI, not Auto Layout.** `NSHostingView.fittingSize`
 returns zero for a manually framed panel, so the view reports its own height
@@ -106,6 +106,15 @@ panel in an inactive app may never commit, leaving a window that reports
 title bar to grab. A `WindowDragGesture` sits behind the SwiftUI content: blank
 padding and toolbar gaps become drag handles, while buttons and selectable text
 keep their mouse events.
+
+**The panel anchors to the selection, not to the pointer.** `SelectionReader`
+returns the selected range's AX rect when the app reports one. Chromium (Chrome,
+Electron) reports the selected text and the focused element's frame but a
+zero-size rect for the range in the accessibility mode a third-party client
+gets. The selection therefore also carries the mouse-up point, and the panel
+anchors there when it has no rect, kept on the screen the element's frame names.
+A pointer that drifts during the retry window can no longer open the panel on
+another display.
 
 ## Failure behaviour
 

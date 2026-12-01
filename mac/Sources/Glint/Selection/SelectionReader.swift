@@ -10,6 +10,14 @@ struct TextSelection: Sendable {
     let text: String
     /// AX coordinates: origin top-left of the primary display.
     let axRect: CGRect?
+    /// The focused element's frame, also in AX coordinates. Chromium reports
+    /// this even while it refuses to report the selected range's bounds, so it
+    /// names the screen the selection lives on when `axRect` is nil.
+    let elementFrame: CGRect?
+    /// Cocoa screen point of the interaction that produced the selection. It
+    /// is the panel's anchor when `axRect` is nil, so a pointer that drifts
+    /// during the read's retry window cannot carry the panel elsewhere.
+    let fallbackPoint: CGPoint?
     let source: Source
 
     var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -35,8 +43,11 @@ enum SelectionReader {
 
     // MARK: - Read
 
-    static func read(allowClipboardFallback: Bool) -> TextSelection? {
-        switch readFromAccessibility() {
+    static func read(
+        allowClipboardFallback: Bool,
+        at fallbackPoint: CGPoint? = nil
+    ) -> TextSelection? {
+        switch readFromAccessibility(at: fallbackPoint) {
         case .selection(let selection): return selection
         case .secureField: return nil
         case .none: break
@@ -50,7 +61,7 @@ enum SelectionReader {
         // text in T3 Code, Chrome or any Electron app would never show a panel
         // until some other tool happened to wake accessibility up.
         activateFocusedApplication()
-        switch readFromAccessibility() {
+        switch readFromAccessibility(at: fallbackPoint) {
         case .selection(let selection): return selection
         case .secureField: return nil
         case .none: break
@@ -58,7 +69,13 @@ enum SelectionReader {
 
         guard allowClipboardFallback, isTrusted else { return nil }
         guard let text = copySelection(), !text.isEmpty else { return nil }
-        return TextSelection(text: text, axRect: nil, source: .clipboard)
+        return TextSelection(
+            text: text,
+            axRect: nil,
+            elementFrame: nil,
+            fallbackPoint: fallbackPoint,
+            source: .clipboard
+        )
     }
 
     private enum AXRead {
@@ -67,7 +84,7 @@ enum SelectionReader {
         case none
     }
 
-    private static func readFromAccessibility() -> AXRead {
+    private static func readFromAccessibility(at fallbackPoint: CGPoint?) -> AXRead {
         guard let element = focusedElement() else { return .none }
         // A secure field is refused before any read, including the clipboard
         // fallback: never let a password reach the panel or the pasteboard.
@@ -75,7 +92,13 @@ enum SelectionReader {
         guard let text = stringAttribute(element, kAXSelectedTextAttribute), !text.isEmpty
         else { return .none }
         return .selection(
-            TextSelection(text: text, axRect: selectionRect(element), source: .accessibility)
+            TextSelection(
+                text: text,
+                axRect: selectionRect(element),
+                elementFrame: elementFrame(element),
+                fallbackPoint: fallbackPoint,
+                source: .accessibility
+            )
         )
     }
 
@@ -154,6 +177,31 @@ enum SelectionReader {
         if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return true }
         if role == "AXTextField", subrole == "AXSecureTextField" { return true }
         return false
+    }
+
+    /// The element's frame in AX coordinates. Unlike `AXBoundsForRange`,
+    /// Chromium answers this in its lazy accessibility mode, which is the mode
+    /// a selection toolbar sees.
+    private static func elementFrame(_ element: AXUIElement) -> CGRect? {
+        var positionValue: CFTypeRef?
+        var sizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            element, kAXPositionAttribute as CFString, &positionValue
+        ) == .success,
+            AXUIElementCopyAttributeValue(
+                element, kAXSizeAttribute as CFString, &sizeValue
+            ) == .success,
+            let positionValue, let sizeValue,
+            CFGetTypeID(positionValue) == AXValueGetTypeID(),
+            CFGetTypeID(sizeValue) == AXValueGetTypeID()
+        else { return nil }
+
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &origin),
+            AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+        else { return nil }
+        return CGRect(origin: origin, size: size)
     }
 
     private static func selectionRect(_ element: AXUIElement) -> CGRect? {

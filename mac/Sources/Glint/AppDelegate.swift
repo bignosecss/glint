@@ -208,7 +208,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func show(selection: TextSelection, action: Action?) {
         panelModel.presentToolbar(for: selection)
         if let action { panelModel.run(action) }
-        panel.present(anchorAXRect: selection.axRect, fallbackPoint: NSEvent.mouseLocation)
+        panel.present(
+            anchorAXRect: selection.axRect,
+            fallbackPoint: selection.fallbackPoint,
+            elementAXRect: selection.elementFrame
+        )
     }
 
     // MARK: - Demo
@@ -217,6 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sample = TextSelection(
             text: "The quick brown fox jumps over the lazy dog.",
             axRect: nil,
+            elementFrame: nil,
+            fallbackPoint: nil,
             source: .accessibility
         )
         panelModel.presentToolbar(for: sample)

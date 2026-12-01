@@ -93,14 +93,26 @@ final class PanelController {
     func present(
         anchorAXRect: CGRect?,
         fallbackPoint: CGPoint? = nil,
+        elementAXRect: CGRect? = nil,
         interactive: Bool = true
     ) {
         let anchor: CGRect
+        var preferredScreen: NSScreen?
         if let rect = anchorAXRect {
             anchor = SelectionReader.cocoaRect(fromAX: rect)
         } else {
             let point = fallbackPoint ?? NSEvent.mouseLocation
             anchor = CGRect(x: point.x, y: point.y, width: 0, height: 0)
+            // Chromium reports the selected text but a zero-size rect for it,
+            // so the pointer is the only position available. The element's
+            // frame still says which screen the selection lives on; without
+            // that, a pointer that drifted after the mouse-up — or a hot key
+            // pressed from another display — opens the panel on the wrong one.
+            if let elementAXRect {
+                preferredScreen = screen(
+                    containing: SelectionReader.cocoaRect(fromAX: elementAXRect)
+                )
+            }
         }
 
         // A hosting view only has a fitting size once it is in a window that
@@ -109,7 +121,7 @@ final class PanelController {
         panel.orderFrontRegardless()
         panel.layoutIfNeeded()
         sizeToFit()
-        position(anchor: anchor)
+        position(anchor: anchor, on: preferredScreen)
         if interactive { installDismissMonitors() }
 
         // Set alpha directly. An `animator()` fade depends on the app being
@@ -119,9 +131,11 @@ final class PanelController {
         panel.alphaValue = 1
     }
 
-    private func position(anchor: CGRect) {
+    private func position(anchor: CGRect, on preferredScreen: NSScreen?) {
         var frame = panel.frame
-        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
+        let screen = preferredScreen
+            ?? NSScreen.screens.first { $0.frame.intersects(anchor) }
+            ?? NSScreen.main
         let visible = (screen?.visibleFrame ?? .zero).insetBy(dx: 8, dy: 8)
 
         frame.origin.x = anchor.midX - frame.width / 2
@@ -149,6 +163,10 @@ final class PanelController {
 
     func contains(_ point: CGPoint) -> Bool {
         panel.isVisible && panel.frame.contains(point)
+    }
+
+    private func screen(containing rect: CGRect) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.intersects(rect) } ?? NSScreen.main
     }
 
     // MARK: - Geometry
