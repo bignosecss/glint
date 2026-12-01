@@ -190,6 +190,7 @@ For pstack runs, the Opening a PR, Babysit, and Shipping playbooks drive steps
 | Count claims in docs ("N event types", "N profiles") | docs-check count check; other counted sets are judgment calls |
 | README stall threshold matches UITest.swift | docs-check threshold check |
 | Rollback state survives `make clean` | the Makefile itself: `state/` removed only with `CLEAN_STATE=1`; no automated gate |
+| Deploy runs the image it built | `deploy.sh`/`rollback.sh` post-up image-ID assertion (`scripts/deploy-lib.sh`) |
 | Pin skips are printed, not silent | no automated gate — judgment call (the script header and its skip line state it) |
 | Panel/UI behaviour intact | `make uitest` (a main-thread gap of 350 ms or more fails it) |
 | App↔gateway path intact | `make selftest`; gateway contract also `make smoke` |

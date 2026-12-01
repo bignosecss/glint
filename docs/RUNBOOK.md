@@ -34,6 +34,13 @@ make deploy                        # builds glint/gateway:<git sha>, deploys, sm
 `deploy.sh` copies `state/current.env` to `state/previous.env` only after the new
 image builds, so a failed build never destroys your rollback point.
 
+`deploy.sh` unsets `GLINT_GATEWAY_IMAGE`, `GLINT_REV` and `GLINT_VERSION` after
+it reads `.env`, because Compose gives the process environment precedence over
+`--env-file`; leaving them set would let `.env` override `state/current.env` and
+run an image other than the one just built. After `up`, it asserts that the
+running gateway's image ID matches that image and fails the deploy otherwise.
+Do not set those three in `.env`; the state file owns them.
+
 ## Releasing
 
 A release is an annotated tag on a commit proven on the real targets, not a
