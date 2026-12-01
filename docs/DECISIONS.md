@@ -209,3 +209,31 @@ used. That case is not supported: the app has one user-chosen private endpoint
 and no other network traffic, and the decision mirrors 0011's single-endpoint
 reasoning. Adding a proxy override later means adding a setting, not a silent
 fallback.
+
+## 0017 — A release is a tag on a proven commit, not a merge
+
+**Context.** `main` is what CI proves: `make check` (lint, pytest, docs-check)
+on ubuntu-latest. The journeys that prove behaviour — `make uitest` (Mac +
+Accessibility), `make selftest` (Mac → gateway) and `make smoke` (the running
+stack) — cannot run there, so a merge is integrated but not verified end to
+end. The single `v0.1.0` tag was 24 commits behind `main`, and
+`gateway/app/config.py` hardcoded `version = "0.1.0"`, so `/version` and the
+app's About row named a release that had stopped being true.
+
+**Decision.** Merge and release are separate events. A release is an annotated
+`vX.Y.Z` tag on a commit that passed `make uitest`, `make selftest` and
+`make smoke`; the tag message names the `.glint-evidence/` run. One number
+covers the whole repo because the app and gateway are versioned together
+(README, "One repository"): MAJOR breaks the wire contract, MINOR adds a
+user-visible capability, PATCH is a fix. Tags are event-driven — a completed
+capability, or a known-good point before a risky change — not calendar-driven.
+The version is derived from git rather than typed: `scripts/version.sh` turns
+`git describe --tags` into the `GLINT_VERSION` deploy injects and the
+`GlintBuildVersion` the app bundle carries, so `/version` and the app can only
+report what the checkout is.
+
+**Trade.** Releases wait on hardware CI cannot reach, so `main` can be ahead of
+the last release; that is deliberate, because a green `make check` has never
+proven the panel. Deriving the version from git means a shallow clone or an
+exported tarball has no tag to describe and falls back to `dev`/`0.0.0`;
+builds from a real checkout are exact.

@@ -16,7 +16,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GLINT_", env_file=".env", extra="ignore")
 
     # identity ---------------------------------------------------------------
-    version: str = "0.1.0"
+    # deploy.sh injects the git-derived version; "dev" is what a bare local run
+    # reports rather than a release number it cannot know.
+    version: str = "dev"
     git_sha: str = "dev"
 
     # llm provider -----------------------------------------------------------

@@ -159,8 +159,13 @@ struct SettingsView: View {
     }
 
     private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        return version ?? "0.1.0"
+        // bundle-app.sh writes GlintBuildVersion from git describe, so the row
+        // names the exact commit; the short version is only the release line.
+        let info = Bundle.main.infoDictionary
+        if let build = info?["GlintBuildVersion"] as? String, !build.isEmpty {
+            return build
+        }
+        return info?["CFBundleShortVersionString"] as? String ?? "dev"
     }
 
     private func openAccessibilitySettings() {

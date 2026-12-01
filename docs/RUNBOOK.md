@@ -34,6 +34,34 @@ make deploy                        # builds glint/gateway:<git sha>, deploys, sm
 `deploy.sh` copies `state/current.env` to `state/previous.env` only after the new
 image builds, so a failed build never destroys your rollback point.
 
+## Releasing
+
+A release is an annotated tag on a commit proven on the real targets, not a
+merge to `main`. CI only runs `make check`; `make uitest`, `make selftest` and
+`make smoke` need the Mac and the homelab, and they are what makes the tag
+true.
+
+```bash
+make check                 # CI's gate: lint, pytest, docs-check
+make uitest                # Mac: panel actions, hot key, main-thread gaps
+make selftest              # Mac → gateway: health, capabilities, one stream
+make smoke                 # gateway contract (homelab, or make dev locally)
+
+git tag -a v0.2.0 -m "0.2.0 — <what the release adds>; evidence <run-id>"
+git push origin v0.2.0
+make deploy                # homelab: /version reports the tag
+make app && make install   # Mac: the bundle carries the same identity
+```
+
+One number covers the whole repo because the app and gateway ship together:
+MAJOR breaks the wire contract (an old app cannot talk to the new gateway),
+MINOR adds an action or a visible capability, PATCH is a fix.
+
+Tag when a capability is complete and proven, not on a calendar, and before a
+risky change so there is a known-good point to return to. `make version` prints
+what the next build will report; `/version` and the app's About row both show
+`git describe`, so a build cannot claim a release its checkout is not on.
+
 ## Rolling back
 
 ```bash

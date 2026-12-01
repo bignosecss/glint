@@ -26,6 +26,7 @@ read `.env`, so copy `.env.example` to `.env` and set `GLINT_AUTH_TOKEN` first.
 |---|---|---|---|---|
 | `make check` | lint + tests + docs-check all pass; the pre-push bar | uv installed; nothing else | < 1 min | any machine |
 | `make docs-check` | mechanically checkable doc claims (targets, paths, routes, ports, env vars) match the tree | none | seconds | any machine |
+| `make version` | prints the git-derived build identity (`git describe`) that deploy and the app bundle embed | none | instant | any machine |
 | `make test` | gateway pytest suite is green | uv | seconds | any machine |
 | `make lint` | ruff check + format pass | uv | seconds | any machine |
 | `make fmt` | — (writes; apply formatting) | uv | seconds | any machine |
@@ -56,7 +57,7 @@ the Docker and macOS rows depend on the machine.
 | `mac/Sources/Glint/` | selection (AX), panel UI, APIClient, speech, settings |
 | `tts/` | the optional TTS service |
 | `compose.yaml` / `compose.gpu.yaml` | how the stack runs; ports and env wiring |
-| `scripts/` | deploy, rollback, smoke, wait-ready, fetch-model, pin, bundle-app, uitest, docs-check |
+| `scripts/` | deploy, rollback, smoke, wait-ready, fetch-model, pin, bundle-app, uitest, docs-check, version |
 | `docs/` | ARCHITECTURE (why/shape), RUNBOOK (operations), DECISIONS (choices); `docs/audit/` holds dated drift audits |
 | `.agents/skills/` | agent verification skills — read before verifying |
 

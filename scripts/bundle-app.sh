@@ -16,6 +16,18 @@ cp "$BIN_DIR/Glint" "$APP/Contents/MacOS/Glint"
 cp "$ROOT/mac/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# The bundle names the commit it was built from, so the About row cannot claim
+# a release the checkout is not on. PlistBuddy ships with macOS; the app has no
+# other dependency for this.
+VERSION="$("$ROOT/scripts/version.sh" --short)"
+BUILD="$("$ROOT/scripts/version.sh" --build)"
+BUILD_ID="$("$ROOT/scripts/version.sh")"
+/usr/libexec/PlistBuddy \
+    -c "Set :CFBundleShortVersionString ${VERSION}" \
+    -c "Set :CFBundleVersion ${BUILD}" \
+    -c "Set :GlintBuildVersion ${BUILD_ID}" \
+    "$APP/Contents/Info.plist"
+
 # Prefer a stable self-signed identity: TCC keys Accessibility grants to the
 # code signature, so rebuilding under an ad-hoc signature silently invalidates
 # the user's grant every time. Fall back to ad-hoc if no identity exists.
