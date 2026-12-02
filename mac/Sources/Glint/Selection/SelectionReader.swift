@@ -47,13 +47,16 @@ enum SelectionReader {
         allowClipboardFallback: Bool,
         at fallbackPoint: CGPoint? = nil
     ) -> TextSelection? {
-        switch readFromAccessibility(at: fallbackPoint) {
-        case .selection(let selection): return selection
-        case .secureField: return nil
-        case .none: break
+        let first = readFromAccessibility(at: fallbackPoint)
+        switch SelectionReadPolicy.firstStep(after: outcome(first), isTrusted: isTrusted) {
+        case .deliver:
+            guard case .selection(let selection) = first else { return nil }
+            return selection
+        case .stop:
+            return nil
+        case .wakeAndRetry:
+            break
         }
-
-        guard isTrusted else { return nil }
 
         // Chromium and Electron keep their web-content AX tree dormant until an
         // assistive client touches the application element. Without this nudge
@@ -61,13 +64,21 @@ enum SelectionReader {
         // text in T3 Code, Chrome or any Electron app would never show a panel
         // until some other tool happened to wake accessibility up.
         activateFocusedApplication()
-        switch readFromAccessibility(at: fallbackPoint) {
-        case .selection(let selection): return selection
-        case .secureField: return nil
-        case .none: break
+        let second = readFromAccessibility(at: fallbackPoint)
+        switch SelectionReadPolicy.secondStep(
+            after: outcome(second),
+            allowClipboardFallback: allowClipboardFallback,
+            isTrusted: isTrusted
+        ) {
+        case .deliver:
+            guard case .selection(let selection) = second else { return nil }
+            return selection
+        case .stop:
+            return nil
+        case .clipboard:
+            break
         }
 
-        guard allowClipboardFallback, isTrusted else { return nil }
         guard let text = copySelection(), !text.isEmpty else { return nil }
         return TextSelection(
             text: text,
@@ -82,6 +93,14 @@ enum SelectionReader {
         case selection(TextSelection)
         case secureField
         case none
+    }
+
+    private static func outcome(_ read: AXRead) -> SelectionReadPolicy.AXOutcome {
+        switch read {
+        case .selection: return .selection
+        case .secureField: return .secureField
+        case .none: return .none
+        }
     }
 
     private static func readFromAccessibility(at fallbackPoint: CGPoint?) -> AXRead {

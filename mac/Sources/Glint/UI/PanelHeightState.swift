@@ -8,6 +8,9 @@ struct PanelHeightState: Equatable {
     private(set) var contentHeight: CGFloat = 0
     private(set) var compactHeight: CGFloat = 0
 
+    /// Both entry points start from the toolbar: `present` for a new
+    /// selection, `reset` after a dismissal. The names keep the callers'
+    /// intent visible; the assignment is deliberately the same.
     mutating func present() {
         contentHeight = compactHeight
     }

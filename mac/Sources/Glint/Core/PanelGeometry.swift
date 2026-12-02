@@ -28,10 +28,7 @@ enum PanelGeometry {
     /// The point a selection is anchored at when Accessibility reports no
     /// range bounds. The release point captured at mouse-up wins over the
     /// live pointer, which may have drifted during the AX retry window.
-    static func fallbackPoint(
-        axRect: CGRect?, releasePoint: CGPoint?, livePointer: CGPoint
-    ) -> CGPoint? {
-        guard axRect == nil else { return nil }
-        return releasePoint ?? livePointer
+    static func fallbackPoint(releasePoint: CGPoint?, livePointer: CGPoint) -> CGPoint {
+        releasePoint ?? livePointer
     }
 }

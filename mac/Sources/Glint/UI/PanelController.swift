@@ -103,12 +103,9 @@ final class PanelController {
         } else {
             // A release point captured at mouse-up wins over the live pointer,
             // which may have drifted during the AX retry window.
-            let point =
-                PanelGeometry.fallbackPoint(
-                    axRect: nil,
-                    releasePoint: fallbackPoint,
-                    livePointer: NSEvent.mouseLocation
-                ) ?? NSEvent.mouseLocation
+            let point = PanelGeometry.fallbackPoint(
+                releasePoint: fallbackPoint, livePointer: NSEvent.mouseLocation
+            )
             anchor = CGRect(x: point.x, y: point.y, width: 0, height: 0)
             // Chromium reports the selected text but a zero-size rect for it,
             // so the pointer is the only position available. The element's

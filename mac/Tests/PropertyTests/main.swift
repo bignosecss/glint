@@ -141,19 +141,52 @@ func verifyPlacement() {
         let live = CGPoint(x: gen.cg(-1000...1000), y: gen.cg(-1000...1000))
         verify(
             "release point beats the live pointer #\(i)",
-            PanelGeometry.fallbackPoint(axRect: nil, releasePoint: point, livePointer: live)
-                == point
+            PanelGeometry.fallbackPoint(releasePoint: point, livePointer: live) == point
         )
         verify(
             "live pointer is the last resort #\(i)",
-            PanelGeometry.fallbackPoint(axRect: nil, releasePoint: nil, livePointer: live)
-                == live
+            PanelGeometry.fallbackPoint(releasePoint: nil, livePointer: live) == live
         )
-        verify(
-            "a rect anchor needs no point #\(i)",
-            PanelGeometry.fallbackPoint(axRect: rect, releasePoint: point, livePointer: live)
-                == nil
-        )
+    }
+}
+
+@MainActor
+func verifyReadPolicy() {
+    let outcomes: [SelectionReadPolicy.AXOutcome] = [.selection, .secureField, .none]
+    var gen = Gen(rng: SplitMix64(seed: 0x5EC0))
+    for outcome in outcomes {
+        for _ in 0..<200 {
+            let trusted = gen.bool()
+            let clipboard = gen.bool()
+
+            let first = SelectionReadPolicy.firstStep(after: outcome, isTrusted: trusted)
+            switch outcome {
+            case .selection:
+                verify("a found selection is delivered", first == .deliver)
+            case .secureField:
+                verify("a secure field stops before the clipboard", first == .stop)
+            case .none:
+                verify(
+                    "an empty first read wakes only when trusted",
+                    first == (trusted ? .wakeAndRetry : .stop)
+                )
+            }
+
+            let second = SelectionReadPolicy.secondStep(
+                after: outcome, allowClipboardFallback: clipboard, isTrusted: trusted
+            )
+            switch outcome {
+            case .selection:
+                verify("a found selection is delivered after the wake", second == .deliver)
+            case .secureField:
+                verify("a secure field stops after the wake too", second == .stop)
+            case .none:
+                verify(
+                    "the clipboard needs both the opt-in and trust",
+                    second == (clipboard && trusted ? .clipboard : .stop)
+                )
+            }
+        }
     }
 }
 
@@ -215,6 +248,8 @@ func verifyRetryBudget() {
         verify("the last attempt never reschedules", retry.nextAttempt(after: retry.retries, found: false) == nil)
     }
     verify("the production budget is seven attempts", SelectionRetry.standard.maxAttempts == 7)
+    verify("the first attempt waits 0.12 s", SelectionRetry.standard.initialDelay == 0.12)
+    verify("each retry waits 0.07 s", SelectionRetry.standard.retryDelay == 0.07)
 }
 
 @MainActor
@@ -301,6 +336,7 @@ func run() {
     verifyPlacement()
     verifyHeights()
     verifyRetryBudget()
+    verifyReadPolicy()
     verifySecureFields()
     verifyProxyBypass()
     verifySpeech()

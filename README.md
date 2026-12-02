@@ -81,11 +81,15 @@ breaks or if the main thread stalls for more than 350 ms — the numbers printed
 at the end are measurements from that run, not hopes.
 
 `make test` and `make test-swift` hold the regression properties: each fixed bug
-is encoded as an invariant over generated inputs (bounded AX retries, compact
-toolbar re-presentation, secure-field refusal, proxy bypass, release-point
+whose invariant is expressible without a window server is encoded as an
+invariant over generated inputs (bounded AX retries, the secure-field and
+clipboard decision, compact toolbar re-presentation, proxy bypass, release-point
 anchoring, probe addressing, deploy image precedence, rollback-state retention,
-TTS startup failure, and the speech press state). They are the cheap half of
-verification; `make uitest` remains the proof that the panel behaves.
+TTS startup failure, and the speech press state). The wiring that needs a real
+window, Accessibility, or the thread model — the Chromium AX wake, deferred
+write-back, and panel drag — stays in `make uitest`. The properties are the
+cheap half of verification; the journeys remain the proof that the panel
+behaves.
 
 ## One repository
 

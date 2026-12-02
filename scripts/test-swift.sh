@@ -22,6 +22,7 @@ swiftc -O -o build/glint-property-tests \
     mac/Sources/Glint/Core/PanelGeometry.swift \
     mac/Sources/Glint/UI/PanelHeightState.swift \
     mac/Sources/Glint/Selection/SelectionRetry.swift \
+    mac/Sources/Glint/Selection/SelectionReadPolicy.swift \
     mac/Sources/Glint/Selection/SecureFieldRule.swift \
     mac/Tests/PropertyTests/main.swift
 ./build/glint-property-tests

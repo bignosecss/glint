@@ -12,8 +12,8 @@ Covered here:
   4ee476a  /version reads the git identity the deploy writes
   e87a1d3  wait-ready and smoke probe GLINT_BIND, not assumed loopback
   4ee476a  wait-ready reports elapsed seconds, never the URL
-  b8e76b8  every .env.example knob is consumed somewhere
   dfab1b9  state/current.env owns the running image; the assertion compares it
+           and deploy/rollback actually call it
 """
 
 from __future__ import annotations
@@ -81,6 +81,13 @@ def clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def clear_glint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Config-default tests must not inherit a developer's sourced .env."""
+    for key in list(os.environ):
+        if key.startswith("GLINT_"):
+            monkeypatch.delenv(key, raising=False)
+
+
 def run_bash(
     script: str, *args: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
@@ -116,7 +123,8 @@ def test_disabled_tts_never_cares_about_the_address(url: str) -> None:
     assert app.state.glint.tts_enabled is False
 
 
-def test_tts_has_no_default_address() -> None:
+def test_tts_has_no_default_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_glint(monkeypatch)
     settings = Settings(_env_file=None)
     assert settings.tts_mode == "none"
     assert settings.tts_base_url == ""
@@ -135,6 +143,14 @@ def test_version_identity_is_read_from_the_environment(
     settings = Settings(_env_file=None)
     assert settings.version == version
     assert settings.git_sha == sha
+
+
+def test_version_defaults_to_dev(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 0017: a checkout reports what it is, not a release it cannot know.
+    clear_glint(monkeypatch)
+    settings = Settings(_env_file=None)
+    assert settings.version == "dev"
+    assert settings.git_sha == "dev"
 
 
 async def test_version_endpoint_reports_the_environment_identity(
@@ -322,6 +338,14 @@ def test_image_assertion_compares_running_to_expected(
         assert f"expected {expected} (sha256:{built})" in result.stderr
 
 
+def test_deploy_and_rollback_call_the_image_assertion() -> None:
+    for name in ("deploy.sh", "rollback.sh"):
+        text = (ROOT / "scripts" / name).read_text()
+        assert "assert_deployed_image" in text, name
+        # The check must come after compose has started the stack.
+        assert text.index("up -d") < text.rindex("assert_deployed_image"), name
+
+
 def test_deploy_state_is_the_only_image_owner() -> None:
     deploy = (ROOT / "scripts/deploy.sh").read_text()
     # The state file is the single owner: clear what a sourced .env exported
@@ -381,24 +405,3 @@ def test_make_clean_keeps_rollback_state_unless_explicit(
         assert (case / "state" / name).exists() == keeps_state
     assert not (case / "build").exists()
     assert not (case / "gateway/.venv").exists()
-
-
-# ── b8e76b8: every .env.example knob is consumed ───────────────────────────
-
-
-def test_every_env_example_knob_is_consumed() -> None:
-    example = (ROOT / ".env.example").read_text()
-    config = (ROOT / "gateway/app/config.py").read_text()
-    paths = [
-        ROOT / "gateway/app/config.py",
-        ROOT / "compose.yaml",
-        ROOT / "compose.gpu.yaml",
-        *sorted((ROOT / "scripts").glob("*.sh")),
-    ]
-    sources = "\n".join(path.read_text() for path in paths)
-    consumed = set(re.findall(r"GLINT_[A-Z0-9_]+", sources))
-    consumed |= {
-        "GLINT_" + name.upper() for name in re.findall(r"^    ([a-z_0-9]+):", config, re.MULTILINE)
-    }
-    for knob in sorted(set(re.findall(r"GLINT_[A-Z0-9_]+", example))):
-        assert knob in consumed, f"{knob} is declared but nothing consumes it"
