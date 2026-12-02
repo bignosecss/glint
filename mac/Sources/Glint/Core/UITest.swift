@@ -21,7 +21,9 @@ enum UITest {
         source: .accessibility
     )
 
-    static func run(panel: PanelController, model: PanelModel) async -> Int32 {
+    static func run(
+        panel: PanelController, model: PanelModel, monitor: SelectionMonitor
+    ) async -> Int32 {
         startWatchdog(seconds: 150)
 
         model.presentToolbar(for: selection)
@@ -245,21 +247,39 @@ enum UITest {
 
         // 9. The mouse path. A stray mouse-up is enough: the monitor only needs
         // the event to fire, then it reads the focused element's selection.
+        // Post only once AX already reads the fixture: a mouse-up before focus
+        // lands makes the monitor read another app and looks like a broken
+        // monitor.
         var mouseOpened = false
         var attempts = 0
+        var focusReady = false
         for _ in 0..<5 where !mouseOpened {
             attempts += 1
+            // `replace` rewrote this sentence earlier in the run; restore it
+            // so the readiness probe below has a known selection to find.
             document.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            fixture.string = "The quick brown fox jumps over the lazy dog."
             fixture.setSelectedRange(NSRange(location: 4, length: 15))
-            await settle(0.5)
-            postMouseUp(inWindow: document)
+            focusReady = await waitUntil(2) {
+                NSApp.isActive && document.isKeyWindow
+                    && SelectionReader.read(allowClipboardFallback: false)?
+                        .trimmed == "quick brown fox"
+            }
+            monitor.simulateMouseUp(
+                at: NSPoint(x: document.frame.midX, y: document.frame.midY)
+            )
             mouseOpened = await waitUntil(3) { panel.isVisible }
         }
-        // A synthetic mouse-up is best-effort: the window server may coalesce
-        // or drop it. Five attempts keep the check honest without making it
-        // flaky — a broken monitor fails all five.
-        check("mouse-up on a selection opens the toolbar", mouseOpened, "attempts=\(attempts)")
+        // A global monitor never sees an event delivered to Glint's own
+        // window, so the monitor's entry point is called directly with the
+        // fixture focused. Five attempts cover AX focus lag; a dead monitor or
+        // reader fails all five. `focusReady` distinguishes an environment
+        // that never focused the fixture from a broken monitor.
+        check(
+            "mouse-up on a selection opens the toolbar", mouseOpened,
+            "attempts=\(attempts) focusReady=\(focusReady)"
+        )
         if mouseOpened {
             // The panel becomes visible before SwiftUI finishes building its
             // AX tree; wait for the chips instead of reading them once.
@@ -280,7 +300,7 @@ enum UITest {
         _ = await pressWhenReady("关闭")
         await settle(0.3)
         warpCursor(to: NSPoint(x: 300, y: 700))
-        let screenHeight = NSScreen.main?.frame.height ?? 900
+        let screenHeight = NSScreen.screens.first?.frame.height ?? 900
         let elementAXRect = CGRect(
             x: document.frame.minX,
             y: screenHeight - document.frame.maxY,
@@ -311,31 +331,153 @@ enum UITest {
         await settle(0.3)
 
         // 11. A borderless panel has no title bar, so dragging its blank
-        // background is the only way to move it. The drag loop takes a moment
-        // to start following the cursor, so measure the travel that landed
-        // rather than the exact distance posted.
-        model.presentToolbar(for: selection)
-        panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
-                      interactive: false)
-        await settle(0.5)
-        if let drag = await dragPanelBackground(
-            panel, by: NSSize(width: -120, height: 70)
-        ) {
+        // background is the only way to move it. The blank region is the
+        // padding around the content; every edge and corner must be a handle,
+        // so the property sweeps one press point per region and requires the
+        // window to follow that drag exactly.
+        //
+        // This replaced a single left-edge drag. That one point was enough to
+        // catch a `WindowDragGesture` that received the drag in a bare
+        // `NSPanel` but never moved the window, yet it left the rest of the
+        // blank region unproven. The sweep keeps any future drag mechanism
+        // honest on every edge and corner.
+        let dragPoints: [(name: String, x: CGFloat, y: CGFloat)] = [
+            ("left edge", 0.015, 0.5),
+            ("right edge", 0.985, 0.5),
+            ("top edge", 0.5, 0.95),
+            ("bottom edge", 0.5, 0.05),
+            ("top-right corner", 0.985, 0.9),
+            ("bottom-left corner", 0.015, 0.1)
+        ]
+        let dragDeltas: [NSSize] = [
+            NSSize(width: -120, height: 70),
+            NSSize(width: 90, height: -40),
+            NSSize(width: -60, height: -50),
+            NSSize(width: 110, height: 30),
+            NSSize(width: -80, height: 60),
+            NSSize(width: 70, height: -70)
+        ]
+        // A drag may lose a few points to event coalescing, but it must never
+        // add travel: an overshoot means motion was applied twice. Normalise
+        // the sign first, because `want` is negative for three of the sweeps.
+        func near(_ actual: CGFloat, _ want: CGFloat) -> Bool {
+            let sign: CGFloat = want < 0 ? -1 : 1
+            let moved = actual * sign
+            let want = abs(want)
+            return moved - want <= 1 && want - moved <= max(3, want * 0.1)
+        }
+
+        // The grab point is an offset, so its tolerance is fixed: a 10% bound
+        // on an absolute screen coordinate would hide a lost grab offset.
+        func holdsGrab(_ actual: CGPoint, _ start: NSPoint, _ delta: NSSize) -> Bool {
+            abs(actual.x - (start.x + delta.width)) <= 4
+                && abs(actual.y - (start.y + delta.height)) <= 4
+        }
+
+        @MainActor
+        func dragTrial(
+            _ name: String, by delta: NSSize, start: (NSRect) -> NSPoint?
+        ) async {
+            model.presentToolbar(for: selection)
+            panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
+                          interactive: false)
+            await settle(0.5)
+            guard let press = start(panel.frame) else {
+                check("blank background drags the panel [\(name)]", false,
+                      "press point unavailable")
+                return
+            }
+            let startOrigin = panel.frame.origin
+            guard let drag = await dragPanelBackground(panel, from: press, by: delta)
+            else {
+                check("blank background drags the panel [\(name)]", false,
+                      "no HID event source")
+                return
+            }
             let left = drag.origin.x - drag.end.x
             let up = drag.end.y - drag.origin.y
             let wantLeft = -drag.delta.width
             let wantUp = drag.delta.height
             check(
-                "blank background drags the panel",
-                left >= wantLeft * 0.6 && left <= wantLeft + 4
-                    && up >= wantUp * 0.6 && up <= wantUp + 4,
+                "blank background drags the panel [\(name)]",
+                near(left, wantLeft) && near(up, wantUp),
                 "moved (\(Int(left)),\(Int(up))) of "
                     + "(\(Int(wantLeft)),\(Int(wantUp)))"
             )
-        } else {
-            check("blank background drags the panel", false, "no HID event source")
+            // Distance alone would pass a mechanism that loses the grab
+            // offset and snaps the panel's corner under the pointer.
+            let expected = NSPoint(
+                x: startOrigin.x + delta.width,
+                y: startOrigin.y + delta.height
+            )
+            check(
+                "drag ends at the grab point [\(name)]",
+                holdsGrab(drag.end, startOrigin, delta),
+                String(
+                    format: "ended %.0f,%.0f expected %.0f,%.0f",
+                    drag.end.x, drag.end.y, expected.x, expected.y
+                )
+            )
         }
+
+        for (index, point) in dragPoints.enumerated() {
+            let delta = dragDeltas[index % dragDeltas.count]
+            await dragTrial(point.name, by: delta) { frame in
+                NSPoint(
+                    x: frame.minX + point.x * frame.width,
+                    y: frame.minY + point.y * frame.height
+                )
+            }
+        }
+
+        // The toolbar's flexible spacer is interior blank, not the outer ring;
+        // locate it between the frames of its two neighbours.
+        await dragTrial("toolbar spacer", by: NSSize(width: 70, height: -60)) { frame in
+            guard let rewrite = AXDriver.frame(containing: "修正"),
+                  let close = AXDriver.frame(containing: "关闭"),
+                  close.minX > rewrite.maxX + 6
+            else { return nil }
+            return NSPoint(x: (rewrite.maxX + close.minX) / 2, y: frame.midY)
+        }
+
+        // 12. The panel exists while another app is frontmost, so prove the
+        // press anchor and the drag with Glint inactive. This is the path a
+        // real selection takes; the rest of the sweep runs with Glint active.
+        // NSApp.deactivate() alone has no effect on an accessory app, so hand
+        // activation to Finder and wait for the switch.
+        NSWorkspace.shared.runningApplications
+            .first { $0.bundleIdentifier == "com.apple.finder" }?
+            .activate(options: [.activateIgnoringOtherApps])
+        let wasInactive = await waitUntil(2) { !NSApp.isActive }
+        await dragTrial("app inactive", by: NSSize(width: -90, height: 50)) { frame in
+            NSPoint(x: frame.minX + 0.015 * frame.width, y: frame.midY)
+        }
+        check("the app was inactive for the drag", wasInactive)
+        NSApp.activate(ignoringOtherApps: true)
+        await settle(0.3)
+
         check("panel survives the drag", panel.isVisible)
+
+        // 13. The drag layer sits behind the content; a real mouse press, not
+        // an AX action, must still reach a button. Clicking ✕ is the cheapest
+        // proof that the gesture has not taken the controls' clicks.
+        model.presentToolbar(for: selection)
+        panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480),
+                      interactive: false)
+        await settle(0.5)
+        if let close = AXDriver.frame(containing: "关闭") {
+            var clicked = false
+            for _ in 0..<2 where !clicked {
+                await clickMouse(at: NSPoint(x: close.midX, y: close.midY))
+                clicked = await waitUntil(1.5) { !panel.isVisible }
+            }
+            check(
+                "a real click on 关闭 closes the panel", clicked,
+                String(format: "button frame %.0f,%.0f", close.minX, close.minY)
+            )
+        } else {
+            check("a real click on 关闭 closes the panel", false, "no AX frame")
+        }
 
         heartbeat.stop()
         check("no main-thread stall over 350 ms", heartbeat.maxGap < 0.35,
@@ -408,46 +550,48 @@ enum UITest {
         return (window, textView)
     }
 
-    /// Move the pointer without generating a click. CGEvent coordinates are
-    /// top-left based; NSScreen is bottom-left.
+    /// CGEvent coordinates are top-left based at the primary display, the same
+    /// screen `SelectionReader.cocoaRect` flips for AX frames. `NSScreen.main`
+    /// can be a different display on a multi-monitor desk.
+    private static func cgPoint(fromCocoa cocoa: NSPoint) -> CGPoint? {
+        guard let primary = NSScreen.screens.first else { return nil }
+        return CGPoint(x: cocoa.x, y: primary.frame.height - cocoa.y)
+    }
+
+    /// Move the pointer without generating a click.
     private static func warpCursor(to cocoa: NSPoint) {
-        guard let screen = NSScreen.main else { return }
-        CGWarpMouseCursorPosition(CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y))
+        guard let point = cgPoint(fromCocoa: cocoa) else { return }
+        CGWarpMouseCursorPosition(point)
     }
 
-    /// Post a single mouse-up over the fixture window. CGEvent coordinates are
-    /// top-left based; NSScreen is bottom-left.
-    private static func postMouseUp(inWindow window: NSWindow) {
+    /// A real left click at a Cocoa point, so the panel's hit-testing is
+    /// exercised rather than an AX action.
+    private static func clickMouse(at cocoa: NSPoint) async {
         guard let source = CGEventSource(stateID: .hidSystemState),
-              let screen = NSScreen.main
+              let point = cgPoint(fromCocoa: cocoa)
         else { return }
-        let cocoa = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        let global = CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y)
-        // A synthetic click only reaches the window under the cursor; move it
-        // first so the window server routes the event to our fixture.
-        CGWarpMouseCursorPosition(global)
-        CGEvent(
-            mouseEventSource: source,
-            mouseType: .leftMouseUp,
-            mouseCursorPosition: global,
-            mouseButton: .left
-        )?.post(tap: .cghidEventTap)
+        CGWarpMouseCursorPosition(point)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(
+                mouseEventSource: source, mouseType: type,
+                mouseCursorPosition: point, mouseButton: .left
+            )?.post(tap: .cghidEventTap)
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
     }
 
-    /// Drag the panel by a blank point near its left edge. The first press
-    /// makes the nonactivating panel key; the second starts the drag, and its
-    /// first movement only takes up the window-drag threshold. Returns the
-    /// origin once the drag is live, the origin after the last dragged event,
-    /// and the travel posted after the threshold. Deltas are Cocoa points
-    /// (y up); CGEvent y is top-left based.
+    /// Drag the panel from a blank point. The first press makes the
+    /// nonactivating panel key; the second crosses the gesture's recognition
+    /// threshold and drags. Returns the origin after that first movement (the
+    /// take-up), the origin after the last dragged event, and the travel
+    /// posted after the take-up. Deltas are Cocoa points (y up); CGEvent y is
+    /// top-left based.
     private static func dragPanelBackground(
-        _ panel: PanelController, by delta: NSSize
+        _ panel: PanelController, from cocoa: NSPoint, by delta: NSSize
     ) async -> (origin: NSPoint, end: NSPoint, delta: NSSize)? {
         guard let source = CGEventSource(stateID: .hidSystemState),
-              let screen = NSScreen.main
+              let start = cgPoint(fromCocoa: cocoa)
         else { return nil }
-        let cocoa = NSPoint(x: panel.frame.minX + 6, y: panel.frame.midY)
-        let start = CGPoint(x: cocoa.x, y: screen.frame.height - cocoa.y)
         let takeUp = NSSize(width: 0, height: -10)
         let threshold = CGPoint(
             x: start.x + takeUp.width, y: start.y - takeUp.height
@@ -491,9 +635,10 @@ enum UITest {
         // Lift inside the panel: a stray mouse-up elsewhere is a selection
         // click, which would re-present the panel before the check reads it.
         let inside = panel.frame
-        let lift = CGPoint(x: inside.midX, y: screen.frame.height - inside.midY)
-        CGWarpMouseCursorPosition(lift)
-        post(.leftMouseUp, lift)
+        if let lift = cgPoint(fromCocoa: NSPoint(x: inside.midX, y: inside.midY)) {
+            CGWarpMouseCursorPosition(lift)
+            post(.leftMouseUp, lift)
+        }
 
         return (
             origin,
@@ -584,6 +729,18 @@ enum AXDriver {
         collectButtons().map(\.label)
     }
 
+    /// The button's frame in Cocoa screen coordinates, for real mouse clicks
+    /// and for finding blank space between two controls.
+    static func frame(containing needle: String) -> CGRect? {
+        guard let hit = collectButtons().first(where: { $0.label.contains(needle) }),
+              let position = axPoint(hit.element, kAXPositionAttribute),
+              let viewSize = axSize(hit.element, kAXSizeAttribute)
+        else { return nil }
+        return SelectionReader.cocoaRect(
+            fromAX: CGRect(origin: position, size: viewSize)
+        )
+    }
+
     @discardableResult
     static func press(_ needle: String) -> String? {
         guard let hit = collectButtons().first(where: { $0.label.contains(needle) }) else {
@@ -631,5 +788,19 @@ enum AXDriver {
 
     private static func attribute(_ element: AXUIElement, _ name: String) -> String? {
         value(element, name) as? String
+    }
+
+    private static func axPoint(_ element: AXUIElement, _ name: String) -> CGPoint? {
+        guard let raw = value(element, name), CFGetTypeID(raw) == AXValueGetTypeID()
+        else { return nil }
+        var point = CGPoint.zero
+        return AXValueGetValue(raw as! AXValue, .cgPoint, &point) ? point : nil
+    }
+
+    private static func axSize(_ element: AXUIElement, _ name: String) -> CGSize? {
+        guard let raw = value(element, name), CFGetTypeID(raw) == AXValueGetTypeID()
+        else { return nil }
+        var size = CGSize.zero
+        return AXValueGetValue(raw as! AXValue, .cgSize, &size) ? size : nil
     }
 }

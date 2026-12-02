@@ -11,6 +11,7 @@ import Foundation
 //   0016  gateway sessions never inherit the system proxy
 //   0018  a point anchor uses the release point, not the live pointer
 //   speech  the speak control acknowledges the press before audio exists
+//   drag  a blank-background drag moves the window by the pointer travel
 
 struct SplitMix64: RandomNumberGenerator {
     var state: UInt64
@@ -332,6 +333,75 @@ func verifySpeech() {
 }
 
 @MainActor
+func verifyPanelDrag() {
+    var gen = Gen(rng: SplitMix64(seed: 0xD4A6))
+    for _ in 0..<800 {
+        let start = CGPoint(x: gen.cg(-20_000...20_000), y: gen.cg(-20_000...20_000))
+        let press = CGPoint(x: gen.cg(-20_000...20_000), y: gen.cg(-20_000...20_000))
+
+        var session = PanelDragSession()
+        verify(
+            "a drag has no origin before the press",
+            session.windowOrigin(pointerNow: press) == nil
+        )
+
+        // A press also resets an abandoned drag: a missed release must not
+        // let the next drag teleport the window by the stale travel.
+        let abandonedOrigin = CGPoint(
+            x: gen.cg(-20_000...20_000), y: gen.cg(-20_000...20_000)
+        )
+        let abandonedPress = CGPoint(
+            x: gen.cg(-20_000...20_000), y: gen.cg(-20_000...20_000)
+        )
+        session.begin(windowOrigin: abandonedOrigin, pointer: abandonedPress)
+        session.begin(windowOrigin: start, pointer: press)
+        if let moved = session.windowOrigin(pointerNow: press) {
+            verify(
+                "a new press replaces an abandoned drag",
+                abs(moved.x - start.x) <= 0.001 && abs(moved.y - start.y) <= 0.001
+            )
+        } else {
+            verify("a new press replaces an abandoned drag", false)
+        }
+
+        // Drive a generated pointer path through the same seam the controller
+        // uses. Screen coordinates are y-up, so both terms add; flipping the
+        // y term is how the first moving-window attempt split the travel.
+        var pointer = press
+        for _ in 0..<gen.int(1...6) {
+            pointer = CGPoint(
+                x: pointer.x + gen.cg(-800...800),
+                y: pointer.y + gen.cg(-800...800)
+            )
+            guard let moved = session.windowOrigin(pointerNow: pointer) else {
+                verify("a drag moves the window by the pointer travel", false)
+                continue
+            }
+            verify(
+                "a drag moves the window by the pointer travel",
+                abs(moved.x - (start.x + pointer.x - press.x)) <= 0.001
+                    && abs(moved.y - (start.y + pointer.y - press.y)) <= 0.001
+            )
+        }
+
+        if let back = session.windowOrigin(pointerNow: press) {
+            verify(
+                "returning the pointer returns the window",
+                abs(back.x - start.x) <= 0.001 && abs(back.y - start.y) <= 0.001
+            )
+        } else {
+            verify("returning the pointer returns the window", false)
+        }
+
+        session.end()
+        verify(
+            "a released drag has no origin",
+            session.windowOrigin(pointerNow: pointer) == nil
+        )
+    }
+}
+
+@MainActor
 func run() {
     verifyPlacement()
     verifyHeights()
@@ -340,6 +410,7 @@ func run() {
     verifySecureFields()
     verifyProxyBypass()
     verifySpeech()
+    verifyPanelDrag()
 
     if failures == 0 {
         print("swift property tests: PASS (\(checks) checks)")

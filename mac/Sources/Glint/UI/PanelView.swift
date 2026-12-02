@@ -39,10 +39,20 @@ struct PanelView: View {
         // The panel is borderless, so it has no title bar to grab. A drag layer
         // behind the content turns every blank spot — padding, toolbar gaps —
         // into a handle, while buttons and selectable text keep their clicks.
+        // It moves the window itself: `WindowDragGesture` only drags windows
+        // owned by a SwiftUI `Window` scene, and this panel is a bare
+        // `NSPanel`, where the gesture receives the drag but never moves it.
+        // The small threshold keeps a click with a few pixels of jitter from
+        // nudging the panel; the controller anchors at the real press point,
+        // so travel before recognition is not lost.
         .background(
             Color.clear
                 .contentShape(Rectangle())
-                .gesture(WindowDragGesture())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { _ in model.dragWindow?() }
+                        .onEnded { _ in model.endWindowDrag?() }
+                )
         )
         .onPreferenceChange(PanelHeightKey.self) { height in
             model.measure(height: height)

@@ -20,6 +20,10 @@ final class PanelController {
 
     private var escapeMonitor: Any?
     private var outsideClickMonitor: Any?
+    private var pressMonitor: Any?
+    private var releaseMonitor: Any?
+    private var globalReleaseMonitor: Any?
+    private var drag = PanelDragSession()
 
     private static let cornerRadius: CGFloat = 18
 
@@ -86,6 +90,9 @@ final class PanelController {
 
         model.requestResize = { [weak self] in self?.resize() }
         model.requestDismiss = { [weak self] in self?.dismiss() }
+        model.dragWindow = { [weak self] in self?.dragFrame() }
+        model.endWindowDrag = { [weak self] in self?.drag.end() }
+        installDragMonitors()
     }
 
     // MARK: - Presentation
@@ -122,6 +129,7 @@ final class PanelController {
         // A hosting view only has a fitting size once it is in a window that
         // has laid out, so show first, measure, then place.
         panel.alphaValue = 0
+        drag.end()
         panel.orderFrontRegardless()
         panel.layoutIfNeeded()
         sizeToFit()
@@ -147,6 +155,7 @@ final class PanelController {
 
     func dismiss() {
         removeDismissMonitors()
+        drag.end()
         model.reset()
         guard panel.isVisible else { return }
         panel.orderOut(nil)
@@ -171,6 +180,47 @@ final class PanelController {
         sizeToFit()
     }
 
+    /// Capture the press and release in AppKit, not in the SwiftUI gesture:
+    /// a gesture can be cancelled without `onEnded`, and the next press must
+    /// start from a fresh origin instead of a stale one. The controller lives
+    /// for the app's lifetime, so the monitors are installed once.
+    private func installDragMonitors() {
+        pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) {
+            [weak self] event in
+            guard let self, event.window === self.panel else { return event }
+            self.drag.begin(
+                windowOrigin: self.panel.frame.origin,
+                pointer: NSEvent.mouseLocation
+            )
+            return event
+        }
+        // Ending is deliberately broad and idempotent: a release anywhere
+        // must clear the anchor, so `end()` runs for every in-app mouse-up
+        // and for mouse-ups another app receives (a drag can end outside the
+        // panel). A stale anchor cannot move anything; the next press
+        // replaces it regardless.
+        releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) {
+            [weak self] event in
+            self?.drag.end()
+            return event
+        }
+        globalReleaseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseUp]
+        ) { [weak self] _ in
+            Task { @MainActor in self?.drag.end() }
+        }
+    }
+
+    /// Follow the pointer while the user drags the blank background. The
+    /// pointer's screen position is the reference, not the gesture's
+    /// translation: the gesture lives in the window's coordinate space, so it
+    /// under-reports once the window starts moving with it.
+    private func dragFrame() {
+        guard let origin = drag.windowOrigin(pointerNow: NSEvent.mouseLocation)
+        else { return }
+        panel.setFrameOrigin(origin)
+    }
+
     /// Grow/shrink around the bottom edge, so the panel rises away from the
     /// selection instead of covering it.
     private func sizeToFit() {
@@ -188,9 +238,11 @@ final class PanelController {
         var frame = panel.frame
         frame.size = target
 
-        if let screen = NSScreen.screens.first(where: { $0.frame.intersects(frame) })
-            ?? NSScreen.main
-        {
+        // During a drag the pointer owns the origin. Clamping here would fight
+        // the next drag frame, and a streaming resize arrives every ~80 ms.
+        if !drag.isActive, let screen = NSScreen.screens.first(where: {
+            $0.frame.intersects(frame)
+        }) ?? NSScreen.main {
             let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
             frame.origin.y = min(max(frame.origin.y, visible.minY), visible.maxY - frame.height)
             frame.origin.x = min(max(frame.origin.x, visible.minX), visible.maxX - frame.width)
