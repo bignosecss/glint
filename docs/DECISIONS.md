@@ -260,3 +260,28 @@ at the moment of the action.
 beside the selected line, because the rect is still unavailable. In exchange a
 pointer that wanders after the selection can no longer open the panel on another
 display. Native apps report the rect and keep the exact placement.
+
+## 0019 — Every fixed bug leaves a property behind
+
+**Context.** The fixes in this tree were proven once, by a UI run or a shell
+invocation, and then only by whatever test happened to touch the same code. A
+regression could pass `make check` and still reopen a bug that took a session to
+diagnose: the live-pointer anchor, the stale toolbar height, the dormant
+Chromium AX tree, the deploy image precedence.
+
+**Decision.** Each fixed bug whose invariant is expressible without a window
+server becomes a property test over generated inputs. Gateway and shell
+invariants live in `gateway/tests/test_properties.py` (Hypothesis) and run in
+`make check`; Mac invariants live in `mac/Tests/PropertyTests/main.swift` and
+run via `scripts/test-swift.sh` (`make test-swift`). The Mac harness is a plain
+executable compiled with `swiftc` because `swift test` needs XCTest from Xcode,
+and this repo builds with Command Line Tools alone; it adds no dependency.
+Properties that need a real window, Accessibility, or a container stay in
+`make uitest`/`make selftest`/`make smoke`.
+
+**Trade.** Hypothesis is a new development-only dependency (the gateway already
+has several), stated here and in the commit. Pure logic had to move into small
+types (`PanelGeometry`, `PanelHeightState`, `SelectionRetry`, `SecureFieldRule`)
+so it could be exercised without the UI; the controller and model now call those
+types. The suite cannot prove the window actually appears, which is why the
+journeys remain mandatory.

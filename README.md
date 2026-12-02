@@ -80,6 +80,17 @@ result back into a real text field, and fires `⌃⌥T`. It fails if any action
 breaks or if the main thread stalls for more than 350 ms — the numbers printed
 at the end are measurements from that run, not hopes.
 
+`make test` and `make test-swift` hold the regression properties: each fixed bug
+whose invariant is expressible without a window server is encoded as an
+invariant over generated inputs (bounded AX retries, the secure-field and
+clipboard decision, compact toolbar re-presentation, proxy bypass, release-point
+anchoring, probe addressing, deploy image precedence, rollback-state retention,
+TTS startup failure, and the speech press state). The wiring that needs a real
+window, Accessibility, or the thread model — the Chromium AX wake, deferred
+write-back, and panel drag — stays in `make uitest`. The properties are the
+cheap half of verification; the journeys remain the proof that the panel
+behaves.
+
 ## One repository
 
 The app, the gateway, the TTS service and the deploy scripts live in one repo
@@ -116,6 +127,7 @@ docs/                   architecture, runbook, decisions
 | Command | Does |
 |---|---|
 | `make check` | lint + tests + docs-check (what CI should run) |
+| `make test-swift` | run the Mac app's regression properties (macOS + Swift, no Xcode) |
 | `make docs-check` | assert README/docs claims (paths, ports, routes, make targets, env vars) against the tree; read-only | |
 | `make version` | print the git-derived build identity deploy and the app bundle embed |
 | `make up-models` | start gateway + model server, wait for readiness |

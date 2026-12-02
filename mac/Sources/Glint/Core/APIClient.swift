@@ -25,6 +25,10 @@ struct APIClient: Sendable {
     }
 
     private func session() -> URLSession {
+        URLSession(configuration: Self.sessionConfiguration())
+    }
+
+    static func sessionConfiguration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 120
         config.timeoutIntervalForResource = 180
@@ -35,7 +39,7 @@ struct APIClient: Sendable {
         // the proxy. Only gateway traffic uses it; nothing else is affected.
         config.connectionProxyDictionary = [:]
         config.httpAdditionalHeaders = ["User-Agent": "Glint/0.1 (macOS)"]
-        return URLSession(configuration: config)
+        return config
     }
 
     // MARK: - Probes

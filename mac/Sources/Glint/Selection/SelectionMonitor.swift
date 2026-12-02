@@ -8,6 +8,7 @@ final class SelectionMonitor {
     private var monitor: Any?
     private var pending: DispatchWorkItem?
     private var generation = 0
+    private let retry = SelectionRetry.standard
 
     /// Return true to skip a click (for example, a click inside our own panel).
     var shouldIgnore: ((CGPoint) -> Bool)?
@@ -43,12 +44,7 @@ final class SelectionMonitor {
         }
         pending?.cancel()
         generation += 1
-        attemptRead(
-            at: point,
-            generation: self.generation,
-            remaining: 6,
-            delay: 0.12
-        )
+        attemptRead(at: point, generation: self.generation, attempt: 0)
     }
 
     /// A Chromium/Electron app needs a moment after the first AX query before
@@ -58,8 +54,7 @@ final class SelectionMonitor {
     private func attemptRead(
         at point: CGPoint,
         generation expected: Int,
-        remaining: Int,
-        delay: TimeInterval
+        attempt: Int
     ) {
         let work = DispatchWorkItem { [weak self] in
             guard let self, expected == self.generation else { return }
@@ -73,18 +68,15 @@ final class SelectionMonitor {
                 self.onSelection?(selection)
                 return
             }
-            guard remaining > 0 else {
+            guard let next = self.retry.nextAttempt(after: attempt, found: false) else {
                 Log.debug("mouse-up produced no usable selection")
                 return
             }
-            self.attemptRead(
-                at: point,
-                generation: expected,
-                remaining: remaining - 1,
-                delay: 0.07
-            )
+            self.attemptRead(at: point, generation: expected, attempt: next)
         }
         pending = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + retry.delay(afterAttempt: attempt), execute: work
+        )
     }
 }
