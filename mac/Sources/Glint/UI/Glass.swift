@@ -4,34 +4,19 @@ import SwiftUI
 /// Liquid Glass for SwiftUI, backed by AppKit's `NSGlassEffectView`.
 ///
 /// Using the AppKit view rather than the SwiftUI modifier keeps one glass
-/// implementation for both the floating panel and the settings window, and
-/// gives us the macOS 27 interactive behaviour (`effectIsInteractive`).
+/// implementation for both the floating panel and the settings window.
 struct GlassBackground: NSViewRepresentable {
     var cornerRadius: CGFloat = 0
-    var interactive: Bool = false
 
     func makeNSView(context: Context) -> NSGlassEffectView {
         let view = NSGlassEffectView()
         view.style = .regular
         view.cornerRadius = cornerRadius
-        if #available(macOS 27.0, *) {
-            view.effectIsInteractive = interactive
-        }
         return view
     }
 
     func updateNSView(_ view: NSGlassEffectView, context: Context) {
         view.cornerRadius = cornerRadius
-        if #available(macOS 27.0, *) {
-            view.effectIsInteractive = interactive
-        }
-    }
-}
-
-extension View {
-    /// Unrounded fallback used where a view needs a solid-enough backdrop.
-    func glintSurface(cornerRadius: CGFloat = 18) -> some View {
-        background(GlassBackground(cornerRadius: cornerRadius))
     }
 }
 

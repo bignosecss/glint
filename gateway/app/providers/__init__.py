@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ..config import Settings
-from ..core.schemas import Message
 from .base import ChatProvider, TTSProvider
 from .llamacpp import LlamaCppChatProvider
 from .stub import StubChatProvider
@@ -11,7 +10,6 @@ from .tts import DisabledTTSProvider, OpenAISpeechProvider
 
 __all__ = [
     "ChatProvider",
-    "Message",
     "TTSProvider",
     "build_llm",
     "build_tts",
