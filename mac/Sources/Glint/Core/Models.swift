@@ -1,6 +1,6 @@
 import Foundation
 
-enum Action: String, CaseIterable, Identifiable, Codable, Sendable {
+enum Action: String, CaseIterable, Identifiable, Sendable {
     case translate
     case explain
     case rewrite
@@ -35,10 +35,7 @@ enum Action: String, CaseIterable, Identifiable, Codable, Sendable {
 struct Capabilities: Decodable, Sendable {
     let actions: [String]
     let tts: Bool
-    let ttsName: String
     let model: String
-    let defaultTarget: String
-    let targetLangs: [String]
     let maxInputChars: Int
     let stub: Bool?
 
@@ -46,9 +43,6 @@ struct Capabilities: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case actions, tts, model
-        case ttsName = "tts_name"
-        case defaultTarget = "default_target"
-        case targetLangs = "target_langs"
         case maxInputChars = "max_input_chars"
         case stub
     }
@@ -56,10 +50,7 @@ struct Capabilities: Decodable, Sendable {
     static let fallback = Capabilities(
         actions: Action.allCases.map(\.rawValue),
         tts: false,
-        ttsName: "none",
         model: "unknown",
-        defaultTarget: "zh-Hans",
-        targetLangs: ["zh-Hans", "zh-Hant", "en", "ja"],
         maxInputChars: 4000,
         stub: nil
     )
@@ -68,13 +59,7 @@ struct Capabilities: Decodable, Sendable {
 struct StreamEvent: Decodable, Sendable {
     let type: String
     let text: String?
-    let requestId: String?
     let error: APIErrorBody?
-
-    enum CodingKeys: String, CodingKey {
-        case type, text, error
-        case requestId = "request_id"
-    }
 }
 
 struct APIErrorBody: Decodable, Sendable {
@@ -87,10 +72,6 @@ struct APIError: Error, LocalizedError, Sendable {
     let message: String
 
     var errorDescription: String? { message }
-
-    static func transport(_ error: Error) -> APIError {
-        APIError(code: "transport", message: error.localizedDescription)
-    }
 }
 
 /// Server-side status, resolved once at launch and refreshed on demand.
@@ -117,8 +98,4 @@ enum LanguageCatalog {
         ("de", "Deutsch"),
         ("es", "Español")
     ]
-
-    static func label(for code: String) -> String {
-        names.first { $0.code == code }?.label ?? code
-    }
 }

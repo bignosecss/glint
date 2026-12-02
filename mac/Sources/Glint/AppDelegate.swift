@@ -10,7 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController?
-    private var settingsModel: SettingsModel?
     private var autoShowItem: NSMenuItem?
     private var permissionItem: NSMenuItem?
 
@@ -159,9 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openSettings() {
         if settingsWindow == nil {
-            let model = SettingsModel()
-            settingsModel = model
-            settingsWindow = SettingsWindowController(settings: settings, model: model)
+            settingsWindow = SettingsWindowController(
+                settings: settings, model: SettingsModel()
+            )
         }
         settingsWindow?.show()
     }

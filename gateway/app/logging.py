@@ -24,8 +24,6 @@ _EXTRA_FIELDS = (
     "event",
     "model",
     "action",
-    "prompt_tokens",
-    "completion_tokens",
 )
 
 

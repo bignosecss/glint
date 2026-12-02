@@ -181,7 +181,7 @@ final class PanelController {
 
     /// Grow/shrink around the bottom edge, so the panel rises away from the
     /// selection instead of covering it.
-    private func sizeToFit(animated: Bool = false) {
+    private func sizeToFit() {
         panel.contentView?.layoutSubtreeIfNeeded()
         hosting.layoutSubtreeIfNeeded()
 
@@ -204,7 +204,7 @@ final class PanelController {
             frame.origin.x = min(max(frame.origin.x, visible.minX), visible.maxX - frame.width)
         }
 
-        panel.setFrame(frame, display: true, animate: animated)
+        panel.setFrame(frame, display: true)
 
         let bounds = NSRect(origin: .zero, size: frame.size)
         container.frame = bounds

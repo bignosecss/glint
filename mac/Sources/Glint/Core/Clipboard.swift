@@ -8,10 +8,6 @@ enum Clipboard {
         pasteboard.setString(text, forType: .string)
     }
 
-    static func read() -> String? {
-        NSPasteboard.general.string(forType: .string)
-    }
-
     /// Snapshot the pasteboard so a synthetic copy/paste does not destroy it.
     static func snapshot() -> [NSPasteboardItem] {
         NSPasteboard.general.pasteboardItems?.compactMap { $0.copy() as? NSPasteboardItem } ?? []
