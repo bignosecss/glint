@@ -4,7 +4,7 @@ SHELL := /bin/bash
 PY := uv --directory gateway
 PORT ?= 8787
 
-.PHONY: help dev test lint fmt check docs-check version up up-models down logs deploy rollback smoke pin app app-run install uitest selftest model clean
+.PHONY: help dev test test-swift lint fmt check docs-check version up up-models down logs deploy rollback smoke pin app app-run install uitest selftest model clean
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -15,6 +15,11 @@ dev: ## Run the gateway locally on 127.0.0.1:8787 with the stub LLM (uv only, no
 
 test: ## Run the gateway pytest suite (uv, seconds)
 	$(PY) run pytest -q
+
+test-swift: ## Run the Mac app's property tests (macOS + Swift, no Xcode)
+	@if [ "$$(uname -s)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then \
+		./scripts/test-swift.sh; \
+	else echo "test-swift: skipped (needs macOS + swiftc)"; fi
 
 lint: ## Lint and format-check the gateway with ruff
 	$(PY) run ruff check .

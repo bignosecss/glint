@@ -101,7 +101,14 @@ final class PanelController {
         if let rect = anchorAXRect {
             anchor = SelectionReader.cocoaRect(fromAX: rect)
         } else {
-            let point = fallbackPoint ?? NSEvent.mouseLocation
+            // A release point captured at mouse-up wins over the live pointer,
+            // which may have drifted during the AX retry window.
+            let point =
+                PanelGeometry.fallbackPoint(
+                    axRect: nil,
+                    releasePoint: fallbackPoint,
+                    livePointer: NSEvent.mouseLocation
+                ) ?? NSEvent.mouseLocation
             anchor = CGRect(x: point.x, y: point.y, width: 0, height: 0)
             // Chromium reports the selected text but a zero-size rect for it,
             // so the pointer is the only position available. The element's
@@ -137,19 +144,7 @@ final class PanelController {
             ?? NSScreen.screens.first { $0.frame.intersects(anchor) }
             ?? NSScreen.main
         let visible = (screen?.visibleFrame ?? .zero).insetBy(dx: 8, dy: 8)
-
-        frame.origin.x = anchor.midX - frame.width / 2
-        if anchor.height > 0 {
-            frame.origin.y = anchor.maxY + 10
-            if frame.maxY > visible.maxY {
-                frame.origin.y = anchor.minY - frame.height - 10
-            }
-        } else {
-            frame.origin.y = anchor.minY - frame.height - 12
-        }
-
-        frame.origin.x = min(max(frame.origin.x, visible.minX), visible.maxX - frame.width)
-        frame.origin.y = min(max(frame.origin.y, visible.minY), visible.maxY - frame.height)
+        frame.origin = PanelGeometry.origin(anchor: anchor, size: frame.size, visible: visible)
         panel.setFrame(frame, display: true)
     }
 

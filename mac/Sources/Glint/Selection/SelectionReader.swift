@@ -172,11 +172,10 @@ enum SelectionReader {
     }
 
     private static func isSecure(_ element: AXUIElement) -> Bool {
-        let role = stringAttribute(element, kAXRoleAttribute)
-        let subrole = stringAttribute(element, kAXSubroleAttribute)
-        if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return true }
-        if role == "AXTextField", subrole == "AXSecureTextField" { return true }
-        return false
+        SecureFieldRule.isSecure(
+            role: stringAttribute(element, kAXRoleAttribute),
+            subrole: stringAttribute(element, kAXSubroleAttribute)
+        )
     }
 
     /// The element's frame in AX coordinates. Unlike `AXBoundsForRange`,

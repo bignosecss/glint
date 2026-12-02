@@ -80,6 +80,13 @@ result back into a real text field, and fires `⌃⌥T`. It fails if any action
 breaks or if the main thread stalls for more than 350 ms — the numbers printed
 at the end are measurements from that run, not hopes.
 
+`make test` and `make test-swift` hold the regression properties: each fixed bug
+is encoded as an invariant over generated inputs (bounded AX retries, compact
+toolbar re-presentation, secure-field refusal, proxy bypass, release-point
+anchoring, probe addressing, deploy image precedence, rollback-state retention,
+TTS startup failure, and the speech press state). They are the cheap half of
+verification; `make uitest` remains the proof that the panel behaves.
+
 ## One repository
 
 The app, the gateway, the TTS service and the deploy scripts live in one repo
@@ -116,6 +123,7 @@ docs/                   architecture, runbook, decisions
 | Command | Does |
 |---|---|
 | `make check` | lint + tests + docs-check (what CI should run) |
+| `make test-swift` | run the Mac app's regression properties (macOS + Swift, no Xcode) |
 | `make docs-check` | assert README/docs claims (paths, ports, routes, make targets, env vars) against the tree; read-only | |
 | `make version` | print the git-derived build identity deploy and the app bundle embed |
 | `make up-models` | start gateway + model server, wait for readiness |

@@ -5,13 +5,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ -f "$ROOT/.env" ]] && { set -a; source "$ROOT/.env"; set +a; }
 
-# The gateway may bind a specific interface (GLINT_BIND), in which case
-# 127.0.0.1 is not listening. 0.0.0.0 maps back to loopback.
-PORT="${GLINT_PORT:-8787}"
-HOST="${GLINT_PROBE_HOST:-${GLINT_BIND:-127.0.0.1}}"
-[[ "$HOST" == "0.0.0.0" ]] && HOST=127.0.0.1
+# shellcheck source=scripts/probe-url.sh
+source "$ROOT/scripts/probe-url.sh"
 TIMEOUT="${1:-120}"
-URL="http://${HOST}:${PORT}/readyz"
+URL="$(glint_probe_url)/readyz"
 
 for elapsed in $(seq 1 "$TIMEOUT"); do
     # Not `_`: bash overwrites $_ with the last argument of every command.

@@ -27,7 +27,8 @@ read `.env`, so copy `.env.example` to `.env` and set `GLINT_AUTH_TOKEN` first.
 | `make check` | lint + tests + docs-check all pass; the pre-push bar | uv installed; nothing else | < 1 min | any machine |
 | `make docs-check` | mechanically checkable doc claims (targets, paths, routes, ports, env vars) match the tree | none | seconds | any machine |
 | `make version` | prints the git-derived build identity (`git describe`) that deploy and the app bundle embed | none | instant | any machine |
-| `make test` | gateway pytest suite is green | uv | seconds | any machine |
+| `make test` | gateway pytest suite, including the regression properties, is green | uv | seconds | any machine |
+| `make test-swift` | the Mac app's regression properties (placement, retries, secure fields, proxy, speech) pass | macOS + Swift toolchain (Command Line Tools is enough) | first compile ~1 min | macOS only |
 | `make lint` | ruff check + format pass | uv | seconds | any machine |
 | `make fmt` | — (writes; apply formatting) | uv | seconds | any machine |
 | `make dev` | gateway serves on 127.0.0.1:8787 with stub LLM (no weights, no Docker) | uv | seconds, keeps running | any machine |
@@ -83,8 +84,12 @@ When you change one side, move the others in the same commit:
 
 - **Done means:** `make check` passes **and** the journeys your change touches
   are proven. Journeys: `make uitest` for panel/UI behaviour, `make selftest`
-  for the app↔gateway path, `make smoke` for the gateway contract. A green
-  `make check` alone is not done for behaviour changes.
+  for the app↔gateway path, `make smoke` for the gateway contract, `make
+  test-swift` for the app's pure logic. A green `make check` alone is not done
+  for behaviour changes.
+- `make test-swift` is mandatory when you change the pure logic under `mac/`
+  (placement, height state, retries, secure fields, proxy configuration, speech
+  segmentation). It needs macOS but not Xcode or Accessibility.
 - `make uitest` is mandatory when you change anything under `mac/` (Selection,
   UI, Core) or anything it drives (hot keys, panel labels, write-back). It
   needs the Accessibility permission; a rebuild can change the signature and
