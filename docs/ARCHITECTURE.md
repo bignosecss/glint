@@ -103,9 +103,12 @@ panel in an inactive app may never commit, leaving a window that reports
 `alpha == 1` and draws nothing. The panel sets alpha directly.
 
 **Blank background drags the panel.** The panel is borderless, so there is no
-title bar to grab. A `WindowDragGesture` sits behind the SwiftUI content: blank
-padding and toolbar gaps become drag handles, while buttons and selectable text
-keep their mouse events.
+title bar to grab. A `DragGesture` behind the SwiftUI content turns blank
+padding and toolbar gaps into handles, while buttons and selectable text keep
+their mouse events. The gesture only marks that a drag is happening; the window
+follows the pointer's screen position. `WindowDragGesture` cannot do this: it
+drags only windows owned by a SwiftUI `Window` scene, and in the panel's bare
+`NSPanel` it receives the drag without moving the window.
 
 **The panel anchors to the selection, not to the pointer.** `SelectionReader`
 returns the selected range's AX rect when the app reports one. Chromium (Chrome,

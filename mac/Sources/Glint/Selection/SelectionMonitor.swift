@@ -37,6 +37,14 @@ final class SelectionMonitor {
         }
     }
 
+    /// The entry the global monitor calls, reachable from the self-test. A
+    /// global monitor never sees an event delivered to Glint's own window, so
+    /// a synthetic click on the fixture cannot exercise this path; the
+    /// self-test calls it with the fixture focused instead.
+    func simulateMouseUp(at point: CGPoint) {
+        scheduleRead(at: point)
+    }
+
     private func scheduleRead(at point: CGPoint) {
         guard shouldIgnore?(point) != true else {
             Log.debug("mouse-up ignored inside the panel")

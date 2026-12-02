@@ -25,7 +25,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startSelectionMonitor()
 
         if isUITest {
-            Task { exit(await UITest.run(panel: panel, model: panelModel)) }
+            Task {
+                exit(
+                    await UITest.run(
+                        panel: panel, model: panelModel, monitor: monitor
+                    )
+                )
+            }
             return
         }
 

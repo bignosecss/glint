@@ -41,6 +41,12 @@ final class PanelModel {
     var requestResize: (() -> Void)?
     /// Set by the controller so the view's ✕ actually hides the window.
     var requestDismiss: (() -> Void)?
+    /// One frame of a drag on the blank background. The controller reads the
+    /// pointer and keeps the starting origin, so it does not depend on the
+    /// gesture's translation, which shrinks as the window follows.
+    var dragWindow: (() -> Void)?
+    /// The drag finished; the next one starts from wherever the window is now.
+    var endWindowDrag: (() -> Void)?
 
     let speech = SpeechService()
     private let settings: AppSettings

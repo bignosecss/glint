@@ -85,11 +85,12 @@ whose invariant is expressible without a window server is encoded as an
 invariant over generated inputs (bounded AX retries, the secure-field and
 clipboard decision, compact toolbar re-presentation, proxy bypass, release-point
 anchoring, probe addressing, deploy image precedence, rollback-state retention,
-TTS startup failure, and the speech press state). The wiring that needs a real
-window, Accessibility, or the thread model — the Chromium AX wake, deferred
-write-back, and panel drag — stays in `make uitest`. The properties are the
-cheap half of verification; the journeys remain the proof that the panel
-behaves.
+TTS startup failure, the speech press state, and the drag session arithmetic).
+The wiring that needs a real window, Accessibility, or the thread model — the
+Chromium AX wake, deferred write-back, and the window actually following a drag
+— stays in `make uitest`, which sweeps six blank edge and corner points plus the
+toolbar spacer. The properties are the cheap half of verification; the journeys
+remain the proof that the panel behaves.
 
 ## One repository
 

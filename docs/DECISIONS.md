@@ -285,3 +285,35 @@ types (`PanelGeometry`, `PanelHeightState`, `SelectionRetry`, `SecureFieldRule`)
 so it could be exercised without the UI; the controller and model now call those
 types. The suite cannot prove the window actually appears, which is why the
 journeys remain mandatory.
+
+## 0020 — Move the panel from the pointer, not `WindowDragGesture`
+
+**Context.** The panel's drag layer was SwiftUI's `WindowDragGesture`, which
+looks like the supported way to drag the containing window. It is a no-op in the
+panel's setup: the gesture lives in a bare `NSHostingView` inside an `NSPanel`,
+not in a SwiftUI `Window` scene, so it receives the drag and reports
+translation, but the window never moves. `make uitest` caught it — the panel
+travelled 0 of 120 points. The AppKit alternatives are closed too:
+`NSWindow.performDrag(with:)` returns without starting a drag for this
+borderless nonactivating panel, and `isMovableByWindowBackground` never sees the
+event because the hosting view handles it.
+
+**Decision.** The background layer is still a SwiftUI `DragGesture`, but it is
+used only for hit-testing and as a clock. AppKit local monitors anchor the drag
+at the press and clear it on release (a global monitor also clears releases
+another app receives); the gesture's `onEnded` and the next press are backstops,
+so a cancelled gesture cannot leave a stale anchor. `PanelDragSession` records the window origin
+and the pointer's screen position at the press and returns the origin for the
+pointer's current position; `make test-swift` proves it over generated pointer
+paths, and `make uitest` drags from six blank edge and corner points plus the
+toolbar spacer, checking both travel and the absolute grab point.
+
+The pointer's screen position, not the gesture's translation, is the input: the
+gesture is measured in the moving window's coordinate space, so it under-reports
+once the window follows it (measured at 60 of 120 points in the first attempt).
+
+**Trade.** The drag does not run inside a Window Server drag session, so it does
+not get native space switching or tiling mid-drag. The panel is a floating,
+nonactivating window that joins all spaces, so neither feature applies. In
+exchange the drag works on a window shape AppKit's own API refuses, and its
+arithmetic is testable without a window server.
