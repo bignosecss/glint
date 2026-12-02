@@ -17,9 +17,11 @@ test: ## Run the gateway pytest suite (uv, seconds)
 	$(PY) run pytest -q
 
 test-swift: ## Run the Mac app's property tests (macOS + Swift, no Xcode)
-	@if [ "$$(uname -s)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then \
-		./scripts/test-swift.sh; \
-	else echo "test-swift: skipped (needs macOS + swiftc)"; fi
+	@if [ "$$(uname -s)" != "Darwin" ]; then \
+		echo "test-swift: skipped (needs macOS)"; \
+	elif ! command -v swiftc >/dev/null 2>&1; then \
+		echo "test-swift: needs swiftc on macOS" >&2; exit 1; \
+	else ./scripts/test-swift.sh; fi
 
 lint: ## Lint and format-check the gateway with ruff
 	$(PY) run ruff check .

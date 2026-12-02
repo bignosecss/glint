@@ -9,6 +9,7 @@ Covered here:
   0013  openai TTS without an address refuses to start; none never does
   0014  make clean keeps the rollback state unless CLEAN_STATE=1
   0016  (Mac side) gateway sessions bypass the system proxy
+  0017  a bare checkout reports version/git_sha "dev"
   4ee476a  /version reads the git identity the deploy writes
   e87a1d3  wait-ready and smoke probe GLINT_BIND, not assumed loopback
   4ee476a  wait-ready reports elapsed seconds, never the URL
@@ -81,13 +82,6 @@ def clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def clear_glint(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Config-default tests must not inherit a developer's sourced .env."""
-    for key in list(os.environ):
-        if key.startswith("GLINT_"):
-            monkeypatch.delenv(key, raising=False)
-
-
 def run_bash(
     script: str, *args: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:
@@ -123,8 +117,7 @@ def test_disabled_tts_never_cares_about_the_address(url: str) -> None:
     assert app.state.glint.tts_enabled is False
 
 
-def test_tts_has_no_default_address(monkeypatch: pytest.MonkeyPatch) -> None:
-    clear_glint(monkeypatch)
+def test_tts_has_no_default_address() -> None:
     settings = Settings(_env_file=None)
     assert settings.tts_mode == "none"
     assert settings.tts_base_url == ""
@@ -145,9 +138,8 @@ def test_version_identity_is_read_from_the_environment(
     assert settings.git_sha == sha
 
 
-def test_version_defaults_to_dev(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_version_defaults_to_dev() -> None:
     # 0017: a checkout reports what it is, not a release it cannot know.
-    clear_glint(monkeypatch)
     settings = Settings(_env_file=None)
     assert settings.version == "dev"
     assert settings.git_sha == "dev"
@@ -340,10 +332,21 @@ def test_image_assertion_compares_running_to_expected(
 
 def test_deploy_and_rollback_call_the_image_assertion() -> None:
     for name in ("deploy.sh", "rollback.sh"):
-        text = (ROOT / "scripts" / name).read_text()
-        assert "assert_deployed_image" in text, name
-        # The check must come after compose has started the stack.
-        assert text.index("up -d") < text.rindex("assert_deployed_image"), name
+        lines = (ROOT / "scripts" / name).read_text().splitlines()
+        assertion = [
+            i
+            for i, line in enumerate(lines)
+            if "assert_deployed_image" in line and not line.lstrip().startswith("#")
+        ]
+        started = [
+            i
+            for i, line in enumerate(lines)
+            if "up -d" in line and not line.lstrip().startswith("echo")
+        ]
+        assert assertion, name
+        assert started, name
+        # The real compose call, not the dry-run echo, must come first.
+        assert max(started) < max(assertion), name
 
 
 def test_deploy_state_is_the_only_image_owner() -> None:

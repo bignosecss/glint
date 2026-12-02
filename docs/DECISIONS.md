@@ -279,8 +279,8 @@ and this repo builds with Command Line Tools alone; it adds no dependency.
 Properties that need a real window, Accessibility, or a container stay in
 `make uitest`/`make selftest`/`make smoke`.
 
-**Trade.** Hypothesis is a new development-only dependency (the only one in the
-gateway), stated here and in the commit. Pure logic had to move into small
+**Trade.** Hypothesis is a new development-only dependency (the gateway already
+has several), stated here and in the commit. Pure logic had to move into small
 types (`PanelGeometry`, `PanelHeightState`, `SelectionRetry`, `SecureFieldRule`)
 so it could be exercised without the UI; the controller and model now call those
 types. The suite cannot prove the window actually appears, which is why the
