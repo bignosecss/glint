@@ -317,3 +317,32 @@ not get native space switching or tiling mid-drag. The panel is a floating,
 nonactivating window that joins all spaces, so neither feature applies. In
 exchange the drag works on a window shape AppKit's own API refuses, and its
 arithmetic is testable without a window server.
+
+## 0021 — Replace writes back without closing the panel
+
+**Context.** The result header's 替换 button exists because Glint's 修正 flow
+is only useful if the corrected text lands in the source field; copying it
+elsewhere would make the user paste it by hand. The button used to call
+`close()` immediately after the write, which also stopped speech. A user who
+wanted to hear the translation had to listen before replacing, and could not
+listen after. The label "替换选中的文字" and the `arrow.uturn.backward` icon
+also read as undo, not "the result replaces the original".
+
+**Decision.** `PanelModel.replace()` still writes the result through
+`SelectionReader.write`, but no longer dismisses. The panel is nonactivating,
+so the source app stays frontmost and the speech control still works. A
+`didReplace` flag makes the write idempotent: the control becomes a disabled
+checkmark labelled "已用结果替换原文", and `run()`/`retry()`/a new toolbar clear
+it. The control is now `text.insert` with the help/AX name "用结果替换原文".
+Replacing is gated on a finished result (`canReplace` is true only in `.done`):
+a running stream is half a sentence, and a failed request can still hold the
+partial text streamed before the error. Writing either would overwrite the
+selection with a fragment and then lock the control to its confirmation.
+Escape, ✕ and an outside click still dismiss.
+
+**Trade.** The panel can cover text it just replaced, and the anchor is fixed at
+presentation time, so a reflowed source can move away from it. A second press is
+refused even if the first write silently failed in an app that rejects both the
+AX set and the clipboard fallback — `SelectionReader.write` cannot tell us.
+Both limits are accepted rather than adding a re-anchor loop and a failure
+channel to the write path.

@@ -24,6 +24,10 @@ final class PanelModel {
     var contentHeight: CGFloat { height.contentHeight }
     /// The panel is being used to explain that Accessibility is missing.
     private(set) var needsPermission = false
+    /// The current result has already been written into the selection. The
+    /// panel stays open after a write, so a second press must not insert the
+    /// same text again — the clipboard fallback appends at the caret.
+    private(set) var didReplace = false
 
     var hasResult: Bool {
         switch phase {
@@ -34,6 +38,15 @@ final class PanelModel {
 
     var isRunning: Bool {
         if case .running = phase { return true }
+        return false
+    }
+
+    /// Replacing is allowed only for a finished result. A running stream is
+    /// half a sentence; a failed one can still hold the partial text that was
+    /// streamed before the error. Writing either would overwrite the selection
+    /// with a fragment and then lock the control to its confirmation.
+    var canReplace: Bool {
+        if case .done = phase { return !didReplace }
         return false
     }
 
@@ -67,6 +80,7 @@ final class PanelModel {
         lastLatencyMS = nil
         phase = .idle
         needsPermission = false
+        didReplace = false
         // Start from the toolbar's own height, not the previous result's. The
         // view re-measures and reports any real difference; zero here would
         // make the controller fall back to a stale fitting size instead.
@@ -108,6 +122,7 @@ final class PanelModel {
         result = ""
         errorText = nil
         lastLatencyMS = nil
+        didReplace = false
         phase = .running(action)
         requestResize?()
 
@@ -196,15 +211,24 @@ final class PanelModel {
     }
 
     func replace() {
+        // Only a finished result may be written. `.running` is half a sentence
+        // and `.failed` can still hold the partial text streamed before the
+        // error; either would replace the selection with a fragment and then
+        // lock the control to its confirmation.
+        guard canReplace else { return }
         let payload = result.isEmpty ? selection : result
         guard !payload.isEmpty else { return }
+        didReplace = true
         // Defer: if this runs inside an accessibility action (VoiceOver, or our
         // own UI test pressing the button through AX), a nested synchronous AX
         // call deadlocks the main thread. One runloop turn later is enough.
         DispatchQueue.main.async {
             _ = SelectionReader.write(payload)
         }
-        close()
+        // Deliberately does not close: the user may want to hear the result
+        // after writing it back, and the panel is nonactivating, so it keeps
+        // the source app frontmost while the speech control stays available.
+        // Escape and an outside click still dismiss.
     }
 
     func speakResult() {
@@ -236,6 +260,7 @@ final class PanelModel {
         needsPermission = false
         errorText = nil
         result = ""
+        didReplace = false
         // The next presentation starts from the compact toolbar height.
         height.reset()
     }

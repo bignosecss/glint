@@ -5,8 +5,10 @@ Accessibility API, or copy it to the pasteboard first.
 
 ## Sub-features
 
-- `replace-ax` sets `AXSelectedText` on the focused element and closes the
-  panel.
+- `replace-ax` sets `AXSelectedText` on the focused element, keeps the panel
+  open, and shows a √ confirmation.
+- `replace-once` refuses a second write for the same result; regenerating
+  clears the confirmation.
 - `replace-fallback` posts ⌘V after a clipboard swap when the direct AX write
   fails, then restores the previous clipboard.
 - `copy-result` puts the result on the general pasteboard.
@@ -30,7 +32,11 @@ Preconditions:
 
 - **End-to-end replace.** Run `make uitest`. Expect `live selection
   translated`, `replace writes back into the source field` with the fixture
-  string in the detail field, and `replace closes the panel`.
+  string in the detail field, `replace keeps the panel open`, `replace shows
+  its confirmation`, and `a second replace does not write again`.
+- **Speak around replace.** In the same run, expect `result speech starts
+  before replace` and `result speech starts after replace`, then `panel closes
+  after the replace flow`.
 - **Copy path.** In the same run, expect `copy puts the result on the
   pasteboard` with the pasted string in the detail field.
 - **Header actions present.** Expect `result header has copy` after a finished
@@ -55,7 +61,9 @@ Preconditions:
   clipboard after that window, not during it.
 - Read-side clipboard fallback (synthetic ⌘C) is separate and is off by
   default. It is not the same as the write path above.
-- Replace closes the panel. Re-select text before the next action.
+- Replace keeps the panel open and confirms with √. Re-select text before the
+  next action; a second press on the same result is refused so the clipboard
+  fallback cannot append the text twice.
 - Writing into a field that rejects `AXSelectedText` still returns success
   from the clipboard fallback path. Confirm the field content, not only the
   exit code.

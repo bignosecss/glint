@@ -177,7 +177,14 @@ struct PanelView: View {
                 GlassIconButton(symbol: "doc.on.doc", help: "复制结果") {
                     model.copyResult()
                 }
-                GlassIconButton(symbol: "arrow.uturn.backward", help: "替换选中的文字") {
+                // The name says what goes where: the result replaces the
+                // original. A U-turn arrow read as "undo", which is why the
+                // icon is now text going into a line.
+                GlassIconButton(
+                    symbol: model.didReplace ? "checkmark" : "text.insert",
+                    help: model.didReplace ? "已用结果替换原文" : "用结果替换原文",
+                    enabled: model.canReplace
+                ) {
                     model.replace()
                 }
                 speechIconButton
@@ -240,6 +247,7 @@ struct PanelView: View {
 struct GlassIconButton: View {
     let symbol: String
     let help: String
+    var enabled = true
     let action: () -> Void
 
     var body: some View {
@@ -252,6 +260,7 @@ struct GlassIconButton: View {
         .buttonStyle(.glass)
         .controlSize(.small)
         .help(help)
+        .disabled(!enabled)
         .opacity(0.9)
     }
 }
