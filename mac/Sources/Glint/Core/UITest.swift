@@ -204,6 +204,29 @@ enum UITest {
                 NSPasteboard.general.string(forType: .string) ?? "nil"
             )
 
+            // Listen first, then replace. Speech is driven by the result, so
+            // it must work before and after the write-back.
+            _ = await pressWhenReady("朗读")
+            await settle(0.4)
+            check(
+                "result speech is acknowledged before replace",
+                model.speech.phase != .idle,
+                "phase=\(model.speech.phase)"
+            )
+            await settle(1.6)
+            check(
+                "result speech starts before replace",
+                model.speech.isSpeaking,
+                "isSpeaking=\(model.speech.isSpeaking)"
+            )
+            model.stopSpeaking()
+            check(
+                "stop before replace returns speech to idle",
+                model.speech.phase == .idle,
+                "phase=\(model.speech.phase)"
+            )
+
+            let frameBeforeReplace = panel.frame
             _ = await pressWhenReady("替换")
             await settle(0.6)
             // The selection is "quick brown fox" inside the fixture sentence.
@@ -216,7 +239,85 @@ enum UITest {
                 fixture.string == expected,
                 fixture.string
             )
-            check("replace closes the panel", !panel.isVisible)
+            // The panel must stay put and stay open: the user may want to hear
+            // the result after writing it back.
+            check("replace keeps the panel open", panel.isVisible)
+            check(
+                "replace does not move or resize the panel",
+                abs(panel.frame.minX - frameBeforeReplace.minX) <= 1
+                    && abs(panel.frame.minY - frameBeforeReplace.minY) <= 1
+                    && abs(panel.frame.width - frameBeforeReplace.width) <= 1
+                    && abs(panel.frame.height - frameBeforeReplace.height) <= 1,
+                String(
+                    format: "before %.0f,%.0f %.0fx%.0f after %.0f,%.0f %.0fx%.0f",
+                    frameBeforeReplace.minX, frameBeforeReplace.minY,
+                    frameBeforeReplace.width, frameBeforeReplace.height,
+                    panel.frame.minX, panel.frame.minY,
+                    panel.frame.width, panel.frame.height
+                )
+            )
+            check("replace shows its confirmation", model.didReplace)
+            // A second press must not insert the result again. The control is
+            // disabled after the first write; success or refusal, the text is
+            // the evidence.
+            _ = AXDriver.press("替换")
+            await settle(0.4)
+            check(
+                "a second replace does not write again",
+                fixture.string == expected,
+                fixture.string
+            )
+
+            // The AX press above may be refused because the control is
+            // disabled; call the model directly so the didReplace guard itself
+            // is what refuses the second write.
+            let afterSecondPress = fixture.string
+            model.replace()
+            await settle(0.3)
+            check(
+                "a direct second replace is refused by the model guard",
+                fixture.string == afterSecondPress,
+                fixture.string
+            )
+            check("replace closes the replace gate", !model.canReplace)
+
+            // Replace first, listen after.
+            _ = await pressWhenReady("朗读")
+            await settle(0.4)
+            check(
+                "result speech is acknowledged after replace",
+                model.speech.phase != .idle,
+                "phase=\(model.speech.phase)"
+            )
+            await settle(1.6)
+            check(
+                "result speech starts after replace",
+                model.speech.isSpeaking,
+                "isSpeaking=\(model.speech.isSpeaking)"
+            )
+            model.stopSpeaking()
+            check(
+                "stop after replace returns speech to idle",
+                model.speech.phase == .idle,
+                "phase=\(model.speech.phase)"
+            )
+            check("panel survives replace and speech", panel.isVisible)
+
+            // A regenerated result is a new payload, so the confirmation must
+            // clear and the replace control must come back.
+            _ = await pressWhenReady("重新生成")
+            await settle(0.2)
+            check("regenerating clears the replace confirmation", !model.didReplace)
+            _ = await waitUntil(60) {
+                if case .done = model.phase { return true }
+                if case .failed = model.phase { return true }
+                return false
+            }
+            // Close before the hot-key phase: it proves the hot key reopens a
+            // hidden panel, not that an already-visible one stayed visible.
+            _ = await pressWhenReady("关闭")
+            await settle(0.4)
+            check("panel closes after the replace flow", !panel.isVisible)
 
         }
 

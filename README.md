@@ -28,7 +28,9 @@ runs a ~950 KB menu bar app with no Electron, no cache, and no Dock icon.
   2–3 s; expect your numbers to differ. Watch `glint_llm_first_token_seconds`
   for what your setup actually does.
 - **Replace in place** — write the result back over the selection via the
-  Accessibility API.
+  Accessibility API. The panel stays open and confirms the write (√), so you
+  can read or listen to the result before or after replacing; a second press
+  does not write again. Close it with ✕, Esc, or a click outside.
 - **Speech** — server TTS when configured, otherwise the built-in system voice.
   A failed TTS request degrades one sentence, not the whole read. The 朗读
   control acknowledges the click before audio starts, shows a spinner while the
