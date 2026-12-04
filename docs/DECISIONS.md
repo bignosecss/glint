@@ -358,17 +358,21 @@ channel to the write path.
 Space, and `.stationary` removes it from Space and Mission Control layout. The
 panel therefore stayed tied to the desktop where it was opened: after a Space
 switch it reappeared there at the same screen coordinates, and Mission Control
-drew it over the overview.
+drew it over the overview. The panel's level is above normal, and AppKit's
+level-derived default for the managed/transient/stationary group is
+`.transient` — "floats in spaces" — so removing `.stationary` without naming a
+replacement would have left the window on every Space again.
 
-**Decision.** `collectionBehavior` is now `[.moveToActiveSpace,
-.fullScreenAuxiliary, .ignoresCycle]`. Ordering the panel front moves it to the
-Space that is active at that moment — the Space the user selected text on —
+**Decision.** `collectionBehavior` is now `[.managed, .moveToActiveSpace,
+.fullScreenAuxiliary, .ignoresCycle]`. `.managed` makes the non-normal-level
+panel participate in one Space explicitly. Ordering the panel front moves it to
+the Space that is active at that moment — the Space the user selected text on —
 while `.fullScreenAuxiliary` keeps it above a full-screen app and
-`.ignoresCycle` keeps it out of the app-window cycle. `make uitest` reads the live
-window's `collectionBehavior` and fails if `.canJoinAllSpaces` or `.stationary`
-comes back. Cross-Space and Mission Control behaviour is not automatable in the
-repo harness; verify it by hand: present a panel, switch Spaces, then open
-Mission Control.
+`.ignoresCycle` keeps it out of the app-window cycle. `make uitest` reads the
+live window's `collectionBehavior` and fails if `.managed` is missing or
+`.canJoinAllSpaces`, `.stationary` or `.transient` comes back. Cross-Space and
+Mission Control behaviour is not automatable in the repo harness; verify it by
+hand: present a panel, switch Spaces, then open Mission Control.
 
 **Trade.** The panel belongs to one Space at a time, so switching away hides it
 instead of carrying a stale window along. A user who changes Space while a

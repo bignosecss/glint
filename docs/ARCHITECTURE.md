@@ -112,12 +112,14 @@ drags only windows owned by a SwiftUI `Window` scene, and in the panel's bare
 
 **The panel follows the active Space.** The panel is a floating,
 nonactivating window, but it does not join every Space. Its
-`collectionBehavior` is `.moveToActiveSpace` plus `.fullScreenAuxiliary` and
-`.ignoresCycle`: every `present()` puts the window on the Space in front of the
-user, and `.fullScreenAuxiliary` keeps it visible over a full-screen app.
-`.canJoinAllSpaces` with `.stationary` instead tied the panel to the desktop it
-was opened on — after a Space switch it reappeared there at the same screen
-coordinates — and left it hovering over Mission Control.
+`collectionBehavior` is `.managed` plus `.moveToActiveSpace`,
+`.fullScreenAuxiliary` and `.ignoresCycle`: every `present()` puts the window
+on the Space in front of the user, and `.fullScreenAuxiliary` keeps it visible
+over a full-screen app. `.managed` is explicit because the panel's level is not
+normal, and AppKit's level-derived default there is `.transient`, which floats
+in every Space. `.canJoinAllSpaces` with `.stationary` instead tied the panel
+to the desktop it was opened on — after a Space switch it reappeared there at
+the same screen coordinates — and left it hovering over Mission Control.
 
 **The panel anchors to the selection, not to the pointer.** `SelectionReader`
 returns the selected range's AX rect when the app reports one. Chromium (Chrome,

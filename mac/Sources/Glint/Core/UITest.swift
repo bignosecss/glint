@@ -52,9 +52,12 @@ enum UITest {
             check("status menu is available", false)
         }
 
-        // The panel belongs to the Space it was presented on. Joining every
-        // Space is what left it on another desktop and over Mission Control.
+        // The panel belongs to the Space it was presented on. Leaving the
+        // Space group unspecified at this non-normal level defaults to
+        // `.transient`, which floats in every Space.
         let behavior = panel.collectionBehavior
+        check("panel is managed in Spaces", behavior.contains(.managed))
+        check("panel is not transient", !behavior.contains(.transient))
         check("panel moves to the active Space", behavior.contains(.moveToActiveSpace))
         check("panel does not join every Space", !behavior.contains(.canJoinAllSpaces))
         check("panel is not stationary", !behavior.contains(.stationary))
@@ -575,15 +578,16 @@ enum UITest {
             return NSPoint(x: (rewrite.maxX + close.minX) / 2, y: frame.midY)
         }
 
-        // 12. The panel exists while another app is frontmost, so prove the
-        // press anchor and the drag with Glint inactive. This is the path a
-        // real selection takes; the rest of the sweep runs with Glint active.
-        // NSApp.deactivate() alone has no effect on an accessory app, so hand
-        // activation to the app that launched the test. It has a window on
-        // this Space; Finder can live on another one, and activating it then
-        // switches Spaces mid-drag.
+        // 12. The panel is presented while another app is frontmost, so prove
+        // the press anchor and the drag on a panel that appeared over that
+        // app. The take-up click may then activate Glint; the assertion below
+        // is about the presentation, not the later drag. NSApp.deactivate()
+        // alone has no effect on an accessory app, so hand activation to the
+        // app that launched the test. It has a window on this Space; Finder
+        // can live on another one, and activating it then switches Spaces
+        // mid-drag.
         let otherApp = backgroundApp.flatMap {
-            $0.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : $0
+            $0.isTerminated || $0.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : $0
         } ?? NSWorkspace.shared.runningApplications.first {
             $0.bundleIdentifier == "com.apple.finder"
         }
@@ -597,7 +601,7 @@ enum UITest {
         await dragTrial("app inactive", by: NSSize(width: -90, height: 50)) { frame in
             NSPoint(x: frame.minX + 0.015 * frame.width, y: frame.midY)
         }
-        check("the app was inactive for the drag", wasInactive)
+        check("the panel was presented while the app was inactive", wasInactive)
         NSApp.activate(ignoringOtherApps: true)
         await settle(0.3)
 

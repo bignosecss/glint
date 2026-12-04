@@ -16,8 +16,10 @@ final class HotKeyCenter {
         }
 
         /// The menu reads its modifier mask from the same bits Carbon registers,
-        /// so a mismatch between the advertised and the installed shortcut is
-        /// not possible. Pure so `make test-swift` can hold it still.
+        /// so the advertised chord's modifiers cannot drift from the installed
+        /// one. `keyEquivalent` is the glyph the menu shows; the hot key itself
+        /// is still the physical `keyCode`. Pure so `make test-swift` can hold
+        /// it still.
         static func menuModifiers(forCarbon carbon: UInt32) -> NSEvent.ModifierFlags {
             var flags: NSEvent.ModifierFlags = []
             if carbon & UInt32(controlKey) != 0 { flags.insert(.control) }

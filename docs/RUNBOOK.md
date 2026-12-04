@@ -195,7 +195,8 @@ reading.
 before DECISIONS 0022 used `.canJoinAllSpaces` and `.stationary`, so the panel
 existed on every Space at one screen position. Rebuild with `make app && make
 install`, quit the old Glint, and launch the new bundle; current builds use
-`.moveToActiveSpace` and appear on the Space where you selected text.
+`.managed` and `.moveToActiveSpace` and appear on the Space where you selected
+text.
 
 **"服务器地址无效" or connection errors.** `curl http://<host>:8787/readyz` from
 the Mac. If that fails, check `GLINT_BIND` and the Tailscale route. If it
