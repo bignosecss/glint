@@ -743,7 +743,12 @@ enum UITest {
         CGWarpMouseCursorPosition(start)
         post(.leftMouseDown, start)
         post(.leftMouseUp, start)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        // The first click makes a nonactivating panel key, and on an inactive
+        // app it may also activate it. A second click posted during that
+        // transition can be dropped, leaving no drag at all. Wait for the
+        // activation to finish before starting the drag gesture.
+        _ = await waitUntil(1.5) { NSApp.isActive }
+        try? await Task.sleep(nanoseconds: 200_000_000)
 
         CGWarpMouseCursorPosition(start)
         post(.leftMouseDown, start)
