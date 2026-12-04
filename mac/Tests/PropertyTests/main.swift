@@ -1,3 +1,5 @@
+import AppKit
+import Carbon.HIToolbox
 import Foundation
 
 // Dependency-free property tests for the Mac app's pure logic. `swift test`
@@ -12,6 +14,7 @@ import Foundation
 //   0018  a point anchor uses the release point, not the live pointer
 //   speech  the speak control acknowledges the press before audio exists
 //   drag  a blank-background drag moves the window by the pointer travel
+//   menu  the status menu advertises the Carbon hot key's modifiers, not ⌘
 
 struct SplitMix64: RandomNumberGenerator {
     var state: UInt64
@@ -402,6 +405,52 @@ func verifyPanelDrag() {
 }
 
 @MainActor
+func verifyHotKeyMenu() {
+    let production: [(HotKeyCenter.Shortcut, String, String, UInt32)] = [
+        (HotKeyCenter.translate, "t", "⌃⌥T", UInt32(kVK_ANSI_T)),
+        (HotKeyCenter.explain, "e", "⌃⌥E", UInt32(kVK_ANSI_E)),
+        (HotKeyCenter.readAloud, "r", "⌃⌥R", UInt32(kVK_ANSI_R)),
+    ]
+    for (shortcut, key, label, keyCode) in production {
+        verify("\(label) keeps its Carbon key code", shortcut.keyCode == keyCode)
+        verify(
+            "\(label) registers control+option",
+            shortcut.modifiers == UInt32(controlKey | optionKey)
+        )
+        verify("\(label) menu key is \(key)", shortcut.keyEquivalent == key)
+        verify(
+            "\(label) menu mask matches Carbon",
+            shortcut.menuModifiers == [.control, .option]
+        )
+        verify(
+            "\(label) menu never advertises command",
+            !shortcut.menuModifiers.contains(.command)
+        )
+    }
+
+    // Every combination of the four Carbon modifier bits must map to exactly
+    // the matching AppKit flags, so the two sides cannot drift for a future
+    // shortcut even if it is not one of the three production chords.
+    let bits: [(Int, NSEvent.ModifierFlags)] = [
+        (controlKey, .control), (optionKey, .option),
+        (shiftKey, .shift), (cmdKey, .command),
+    ]
+    var gen = Gen(rng: SplitMix64(seed: 0x4B45_5943)) // "KESC"
+    for _ in 0..<800 {
+        var carbon = 0
+        var expected: NSEvent.ModifierFlags = []
+        for (bit, flag) in bits where gen.bool() {
+            carbon |= bit
+            expected.insert(flag)
+        }
+        verify(
+            "Carbon \(carbon) maps to its AppKit flags",
+            HotKeyCenter.Shortcut.menuModifiers(forCarbon: UInt32(carbon)) == expected
+        )
+    }
+}
+
+@MainActor
 func run() {
     verifyPlacement()
     verifyHeights()
@@ -411,6 +460,7 @@ func run() {
     verifyProxyBypass()
     verifySpeech()
     verifyPanelDrag()
+    verifyHotKeyMenu()
 
     if failures == 0 {
         print("swift property tests: PASS (\(checks) checks)")

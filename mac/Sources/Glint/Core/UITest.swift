@@ -22,9 +22,43 @@ enum UITest {
     )
 
     static func run(
-        panel: PanelController, model: PanelModel, monitor: SelectionMonitor
+        panel: PanelController, model: PanelModel, monitor: SelectionMonitor,
+        statusMenu: NSMenu?
     ) async -> Int32 {
         startWatchdog(seconds: 150)
+
+        // The status menu must advertise the chords Carbon registers. It is
+        // read from the live NSMenu, so a regression to AppKit's default ⌘
+        // mask fails here instead of after a user presses ⌘T.
+        if let statusMenu {
+            let expected: [(String, String, NSEvent.ModifierFlags)] = [
+                ("翻译选区", "t", [.control, .option]),
+                ("解释选区", "e", [.control, .option]),
+                ("朗读选区", "r", [.control, .option]),
+                ("设置…", ",", [.command]),
+                ("退出 Glint", "q", [.command]),
+            ]
+            for (title, key, modifiers) in expected {
+                let item = statusMenu.items.first { $0.title == title }
+                let actual = item?.keyEquivalentModifierMask
+                    .intersection(.deviceIndependentFlagsMask) ?? []
+                check(
+                    "status menu \(title) uses \(key)",
+                    item?.keyEquivalent == key && actual == modifiers,
+                    "key=\(item?.keyEquivalent ?? "nil") mask=\(actual.rawValue)"
+                )
+            }
+        } else {
+            check("status menu is available", false)
+        }
+
+        // The panel belongs to the Space it was presented on. Joining every
+        // Space is what left it on another desktop and over Mission Control.
+        let behavior = panel.collectionBehavior
+        check("panel moves to the active Space", behavior.contains(.moveToActiveSpace))
+        check("panel does not join every Space", !behavior.contains(.canJoinAllSpaces))
+        check("panel is not stationary", !behavior.contains(.stationary))
+        check("panel overlays full-screen apps", behavior.contains(.fullScreenAuxiliary))
 
         model.presentToolbar(for: selection)
         panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480), interactive: false)

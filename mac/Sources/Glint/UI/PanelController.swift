@@ -29,6 +29,7 @@ final class PanelController {
 
     var isVisible: Bool { panel.isVisible }
     var frame: NSRect { panel.frame }
+    var collectionBehavior: NSWindow.CollectionBehavior { panel.collectionBehavior }
 
     init(model: PanelModel, settings: AppSettings) {
         self.model = model
@@ -81,8 +82,13 @@ final class PanelController {
         panel.isMovableByWindowBackground = false
         // No `.transient`: that behaviour hides the window as soon as the app
         // is not frontmost, which for an accessory app is always.
+        // `.moveToActiveSpace`, not `.canJoinAllSpaces`: joining every Space
+        // left the panel on the desktop it was opened on (at the same screen
+        // coordinates) and over Mission Control. Each present() now follows
+        // the Space the user is looking at. `.fullScreenAuxiliary` keeps the
+        // panel visible over a full-screen app.
         panel.collectionBehavior = [
-            .canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary
+            .moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle
         ]
         panel.animationBehavior = .utilityWindow
         panel.contentView = container
@@ -130,6 +136,11 @@ final class PanelController {
         // has laid out, so show first, measure, then place.
         panel.alphaValue = 0
         drag.end()
+        // `.moveToActiveSpace` acts on the order-front transition. Ordering a
+        // still-visible panel front is a no-op, so without this an already
+        // shown panel stays on the Space it was last presented on while the
+        // user is looking at another one.
+        panel.orderOut(nil)
         panel.orderFrontRegardless()
         panel.layoutIfNeeded()
         sizeToFit()
