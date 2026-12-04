@@ -318,6 +318,10 @@ nonactivating window that joins all spaces, so neither feature applies. In
 exchange the drag works on a window shape AppKit's own API refuses, and its
 arithmetic is testable without a window server.
 
+**Update 2026-12-04.** The panel no longer joins all spaces; decision 0022
+changed it to `.moveToActiveSpace`. The drag still does not run inside a Window
+Server drag session, so its trade stands apart from Space membership.
+
 ## 0021 — Replace writes back without closing the panel
 
 **Context.** The result header's 替换 button exists because Glint's 修正 flow
@@ -346,3 +350,31 @@ refused even if the first write silently failed in an app that rejects both the
 AX set and the clipboard fallback — `SelectionReader.write` cannot tell us.
 Both limits are accepted rather than adding a re-anchor loop and a failure
 channel to the write path.
+
+## 0022 — The panel follows the active Space
+
+**Context.** `PanelController` used `[.canJoinAllSpaces, .fullScreenAuxiliary,
+.ignoresCycle, .stationary]`. `.canJoinAllSpaces` puts one window on every
+Space, and `.stationary` removes it from Space and Mission Control layout. The
+panel therefore stayed tied to the desktop where it was opened: after a Space
+switch it reappeared there at the same screen coordinates, and Mission Control
+drew it over the overview. The panel's level is above normal, and AppKit's
+level-derived default for the managed/transient/stationary group is
+`.transient` — "floats in spaces" — so removing `.stationary` without naming a
+replacement would have left the window on every Space again.
+
+**Decision.** `collectionBehavior` is now `[.managed, .moveToActiveSpace,
+.fullScreenAuxiliary, .ignoresCycle]`. `.managed` makes the non-normal-level
+panel participate in one Space explicitly. Ordering the panel front moves it to
+the Space that is active at that moment — the Space the user selected text on —
+while `.fullScreenAuxiliary` keeps it above a full-screen app and
+`.ignoresCycle` keeps it out of the app-window cycle. `make uitest` reads the
+live window's `collectionBehavior` and fails if `.managed` is missing or
+`.canJoinAllSpaces`, `.stationary` or `.transient` comes back. Cross-Space and
+Mission Control behaviour is not automatable in the repo harness; verify it by
+hand: present a panel, switch Spaces, then open Mission Control.
+
+**Trade.** The panel belongs to one Space at a time, so switching away hides it
+instead of carrying a stale window along. A user who changes Space while a
+result is showing needs to present again (or switch back). That matches what
+the panel is: an annotation on a selection in one desktop.

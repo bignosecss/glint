@@ -22,9 +22,46 @@ enum UITest {
     )
 
     static func run(
-        panel: PanelController, model: PanelModel, monitor: SelectionMonitor
+        panel: PanelController, model: PanelModel, monitor: SelectionMonitor,
+        statusMenu: NSMenu?, backgroundApp: NSRunningApplication?
     ) async -> Int32 {
         startWatchdog(seconds: 150)
+
+        // The status menu must advertise the chords Carbon registers. It is
+        // read from the live NSMenu, so a regression to AppKit's default ⌘
+        // mask fails here instead of after a user presses ⌘T.
+        if let statusMenu {
+            let expected: [(String, String, NSEvent.ModifierFlags)] = [
+                ("翻译选区", "t", [.control, .option]),
+                ("解释选区", "e", [.control, .option]),
+                ("朗读选区", "r", [.control, .option]),
+                ("设置…", ",", [.command]),
+                ("退出 Glint", "q", [.command]),
+            ]
+            for (title, key, modifiers) in expected {
+                let item = statusMenu.items.first { $0.title == title }
+                let actual = item?.keyEquivalentModifierMask
+                    .intersection(.deviceIndependentFlagsMask) ?? []
+                check(
+                    "status menu \(title) uses \(key)",
+                    item?.keyEquivalent == key && actual == modifiers,
+                    "key=\(item?.keyEquivalent ?? "nil") mask=\(actual.rawValue)"
+                )
+            }
+        } else {
+            check("status menu is available", false)
+        }
+
+        // The panel belongs to the Space it was presented on. Leaving the
+        // Space group unspecified at this non-normal level defaults to
+        // `.transient`, which floats in every Space.
+        let behavior = panel.collectionBehavior
+        check("panel is managed in Spaces", behavior.contains(.managed))
+        check("panel is not transient", !behavior.contains(.transient))
+        check("panel moves to the active Space", behavior.contains(.moveToActiveSpace))
+        check("panel does not join every Space", !behavior.contains(.canJoinAllSpaces))
+        check("panel is not stationary", !behavior.contains(.stationary))
+        check("panel overlays full-screen apps", behavior.contains(.fullScreenAuxiliary))
 
         model.presentToolbar(for: selection)
         panel.present(anchorAXRect: nil, fallbackPoint: NSPoint(x: 700, y: 480), interactive: false)
@@ -541,19 +578,30 @@ enum UITest {
             return NSPoint(x: (rewrite.maxX + close.minX) / 2, y: frame.midY)
         }
 
-        // 12. The panel exists while another app is frontmost, so prove the
-        // press anchor and the drag with Glint inactive. This is the path a
-        // real selection takes; the rest of the sweep runs with Glint active.
-        // NSApp.deactivate() alone has no effect on an accessory app, so hand
-        // activation to Finder and wait for the switch.
-        NSWorkspace.shared.runningApplications
-            .first { $0.bundleIdentifier == "com.apple.finder" }?
-            .activate(options: [.activateIgnoringOtherApps])
+        // 12. The panel is presented while another app is frontmost, so prove
+        // the press anchor and the drag on a panel that appeared over that
+        // app. The take-up click may then activate Glint; the assertion below
+        // is about the presentation, not the later drag. NSApp.deactivate()
+        // alone has no effect on an accessory app, so hand activation to the
+        // app that launched the test. It has a window on this Space; Finder
+        // can live on another one, and activating it then switches Spaces
+        // mid-drag.
+        let otherApp = backgroundApp.flatMap {
+            $0.isTerminated || $0.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : $0
+        } ?? NSWorkspace.shared.runningApplications.first {
+            $0.bundleIdentifier == "com.apple.finder"
+        }
+        otherApp?.activate(options: [.activateIgnoringOtherApps])
         let wasInactive = await waitUntil(2) { !NSApp.isActive }
+        // Activating another app can switch Spaces (macOS "switch to a Space
+        // with open windows" preference). A panel presented or clicks posted
+        // during the switch animation are dropped, so let the transition end
+        // before the drag trial.
+        await settle(1.0)
         await dragTrial("app inactive", by: NSSize(width: -90, height: 50)) { frame in
             NSPoint(x: frame.minX + 0.015 * frame.width, y: frame.midY)
         }
-        check("the app was inactive for the drag", wasInactive)
+        check("the panel was presented while the app was inactive", wasInactive)
         NSApp.activate(ignoringOtherApps: true)
         await settle(0.3)
 
@@ -709,7 +757,12 @@ enum UITest {
         CGWarpMouseCursorPosition(start)
         post(.leftMouseDown, start)
         post(.leftMouseUp, start)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        // The first click makes a nonactivating panel key, and on an inactive
+        // app it may also activate it. A second click posted during that
+        // transition can be dropped, leaving no drag at all. Wait for the
+        // activation to finish before starting the drag gesture.
+        _ = await waitUntil(1.5) { NSApp.isActive }
+        try? await Task.sleep(nanoseconds: 200_000_000)
 
         CGWarpMouseCursorPosition(start)
         post(.leftMouseDown, start)

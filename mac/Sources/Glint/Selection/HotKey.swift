@@ -9,16 +9,38 @@ final class HotKeyCenter {
         let keyCode: UInt32
         let modifiers: UInt32
         let label: String
+        let keyEquivalent: String
+
+        var menuModifiers: NSEvent.ModifierFlags {
+            Self.menuModifiers(forCarbon: modifiers)
+        }
+
+        /// The menu reads its modifier mask from the same bits Carbon registers,
+        /// so the advertised chord's modifiers cannot drift from the installed
+        /// one. `keyEquivalent` is the glyph the menu shows; the hot key itself
+        /// is still the physical `keyCode`. Pure so `make test-swift` can hold
+        /// it still.
+        static func menuModifiers(forCarbon carbon: UInt32) -> NSEvent.ModifierFlags {
+            var flags: NSEvent.ModifierFlags = []
+            if carbon & UInt32(controlKey) != 0 { flags.insert(.control) }
+            if carbon & UInt32(optionKey) != 0 { flags.insert(.option) }
+            if carbon & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+            if carbon & UInt32(cmdKey) != 0 { flags.insert(.command) }
+            return flags
+        }
     }
 
     static let translate = Shortcut(
-        keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥T"
+        keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey),
+        label: "⌃⌥T", keyEquivalent: "t"
     )
     static let explain = Shortcut(
-        keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥E"
+        keyCode: UInt32(kVK_ANSI_E), modifiers: UInt32(controlKey | optionKey),
+        label: "⌃⌥E", keyEquivalent: "e"
     )
     static let readAloud = Shortcut(
-        keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥R"
+        keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(controlKey | optionKey),
+        label: "⌃⌥R", keyEquivalent: "r"
     )
 
     private var handlers: [UInt32: () -> Void] = [:]

@@ -191,6 +191,13 @@ main-thread gap observed while five clicks were fired in a row.
 nonactivating window: it appears without stealing focus from the app you are
 reading.
 
+**The panel opens on another desktop or floats over Mission Control.** Builds
+before DECISIONS 0022 used `.canJoinAllSpaces` and `.stationary`, so the panel
+existed on every Space at one screen position. Rebuild with `make app && make
+install`, quit the old Glint, and launch the new bundle; current builds use
+`.managed` and `.moveToActiveSpace` and appear on the Space where you selected
+text.
+
 **"服务器地址无效" or connection errors.** `curl http://<host>:8787/readyz` from
 the Mac. If that fails, check `GLINT_BIND` and the Tailscale route. If it
 returns 503, the model is still loading — `docker compose logs llama`. If

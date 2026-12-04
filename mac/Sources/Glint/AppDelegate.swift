@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = ProcessInfo.processInfo.arguments
         let isDemo = args.contains { $0.hasPrefix("--panel-demo") }
         let isUITest = args.contains("--uitest")
+        // `open -a` does not activate an accessory app, so this is the app the
+        // test was launched from — a window on the current Space, unlike
+        // Finder, which can live on another one.
+        let launchFrontmost = NSWorkspace.shared.frontmostApplication
 
         buildStatusItem()
         registerHotKeys()
@@ -28,7 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task {
                 exit(
                     await UITest.run(
-                        panel: panel, model: panelModel, monitor: monitor
+                        panel: panel, model: panelModel, monitor: monitor,
+                        statusMenu: statusItem?.menu, backgroundApp: launchFrontmost
                     )
                 )
             }
@@ -75,9 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(menuItem("翻译选区", #selector(translateSelection), "t"))
-        menu.addItem(menuItem("解释选区", #selector(explainSelection), "e"))
-        menu.addItem(menuItem("朗读选区", #selector(readSelection), "r"))
+        menu.addItem(menuItem("翻译选区", #selector(translateSelection), HotKeyCenter.translate))
+        menu.addItem(menuItem("解释选区", #selector(explainSelection), HotKeyCenter.explain))
+        menu.addItem(menuItem("朗读选区", #selector(readSelection), HotKeyCenter.readAloud))
         menu.addItem(.separator())
 
         let auto = menuItem("选中后自动显示", #selector(toggleAutoShow), nil)
@@ -102,6 +107,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func menuItem(_ title: String, _ action: Selector, _ key: String?) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key ?? "")
+        item.target = self
+        return item
+    }
+
+    /// Hot-key items take their chord from `HotKeyCenter.Shortcut`, so the menu
+    /// shows the modifiers Carbon actually registered instead of AppKit's
+    /// default ⌘.
+    private func menuItem(
+        _ title: String, _ action: Selector, _ shortcut: HotKeyCenter.Shortcut
+    ) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: title, action: action, keyEquivalent: shortcut.keyEquivalent
+        )
+        item.keyEquivalentModifierMask = shortcut.menuModifiers
         item.target = self
         return item
     }
