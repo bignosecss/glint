@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = ProcessInfo.processInfo.arguments
         let isDemo = args.contains { $0.hasPrefix("--panel-demo") }
         let isUITest = args.contains("--uitest")
+        // `open -a` does not activate an accessory app, so this is the app the
+        // test was launched from — a window on the current Space, unlike
+        // Finder, which can live on another one.
+        let launchFrontmost = NSWorkspace.shared.frontmostApplication
 
         buildStatusItem()
         registerHotKeys()
@@ -29,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 exit(
                     await UITest.run(
                         panel: panel, model: panelModel, monitor: monitor,
-                        statusMenu: statusItem?.menu
+                        statusMenu: statusItem?.menu, backgroundApp: launchFrontmost
                     )
                 )
             }

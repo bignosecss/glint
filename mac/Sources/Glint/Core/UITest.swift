@@ -23,7 +23,7 @@ enum UITest {
 
     static func run(
         panel: PanelController, model: PanelModel, monitor: SelectionMonitor,
-        statusMenu: NSMenu?
+        statusMenu: NSMenu?, backgroundApp: NSRunningApplication?
     ) async -> Int32 {
         startWatchdog(seconds: 150)
 
@@ -579,11 +579,21 @@ enum UITest {
         // press anchor and the drag with Glint inactive. This is the path a
         // real selection takes; the rest of the sweep runs with Glint active.
         // NSApp.deactivate() alone has no effect on an accessory app, so hand
-        // activation to Finder and wait for the switch.
-        NSWorkspace.shared.runningApplications
-            .first { $0.bundleIdentifier == "com.apple.finder" }?
-            .activate(options: [.activateIgnoringOtherApps])
+        // activation to the app that launched the test. It has a window on
+        // this Space; Finder can live on another one, and activating it then
+        // switches Spaces mid-drag.
+        let otherApp = backgroundApp.flatMap {
+            $0.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : $0
+        } ?? NSWorkspace.shared.runningApplications.first {
+            $0.bundleIdentifier == "com.apple.finder"
+        }
+        otherApp?.activate(options: [.activateIgnoringOtherApps])
         let wasInactive = await waitUntil(2) { !NSApp.isActive }
+        // Activating another app can switch Spaces (macOS "switch to a Space
+        // with open windows" preference). A panel presented or clicks posted
+        // during the switch animation are dropped, so let the transition end
+        // before the drag trial.
+        await settle(1.0)
         await dragTrial("app inactive", by: NSSize(width: -90, height: 50)) { frame in
             NSPoint(x: frame.minX + 0.015 * frame.width, y: frame.midY)
         }
