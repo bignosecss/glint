@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Glint — Selection Toolbar for macOS</title>
+  <style>
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('assets/fonts/geist-mono-400.ttf') format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('assets/fonts/inter-400.ttf') format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url('assets/fonts/inter-500.ttf') format('truetype');
+    }
+
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url('assets/fonts/inter-600.ttf') format('truetype');
+    }
+
+    :root {
+      --bg-page: #ffffff;
+      --bg-panel: #f7f6f8;
+      --bg-frame: #e9e9ea;
+      --bg-chip: #fafafa;
+      --ink-primary: #1d1e20;
+      --ink-panel: #222222;
+      --ink-body: #6d6f75;
+      --ink-footer: #6d6f75;
+      --ink-header: #6d6f75;
+      --accent-glint: #626366;
+      --accent-ask: #999a9e;
+      --dark: #000000;
+      --border-chip: #ececef;
+      --border-rule: #eeeeee;
+      --border-hover: #dddddd;
+      --border-empty-radio: #e5e5e5;
+      --ui-chip: #f8f8f8;
+      --ui-stop: #f5f5f5;
+      --ui-glyph: #777777;
+      --ui-popover-shadow: #e0e0e3;
+      --ui-toolbar-shadow: #cfd0d4;
+      --ui-settings-bg: #f2f2f4;
+      --ui-row-text: #6d6f75;
+      --ui-radio-ring: #b8bac0;
+      --ui-divider: #e6e6e8;
+      --ui-spaces: #6c6e73;
+      --ui-hint: #a9abb0;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-page);
+      color: var(--ink-body);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      line-height: 21px;
+      letter-spacing: -0.14px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .site-header {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .wordmark {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.36px;
+      color: var(--ink-primary);
+      line-height: 1;
+    }
+
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 25px;
+    }
+
+    .header-nav a {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--ink-header);
+      transition: color 150ms ease;
+    }
+
+    .header-nav a:hover {
+      color: var(--ink-primary);
+    }
+
+    /* Hero */
+    .hero {
+      padding-top: 108px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .hero-headline {
+      margin: 0;
+      font-size: 48px;
+      line-height: 52px;
+      font-weight: 500;
+      letter-spacing: -1.2px;
+      color: var(--ink-primary);
+    }
+
+    .line-mask {
+      display: block;
+      overflow: hidden;
+    }
+
+    .line-inner {
+      display: block;
+      transform: translateY(105%);
+      animation: revealLine 550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .line-mask:nth-child(2) .line-inner {
+      animation-delay: 90ms;
+    }
+
+    @keyframes revealLine {
+      to {
+        transform: translateY(0);
+      }
+    }
+
+    .hero-fade {
+      opacity: 0;
+      animation: fadeIn 400ms ease forwards;
+      animation-delay: 250ms;
+    }
+
+    @keyframes fadeIn {
+      to {
+        opacity: 1;
+      }
+    }
+
+    .hero-lead {
+      margin: 20px 0 0;
+      max-width: 490px;
+      font-size: 20px;
+      line-height: 25px;
+      font-weight: 500;
+      letter-spacing: -0.35px;
+      color: var(--ink-primary);
+    }
+
+    /* Command Chip */
+    .command-chip {
+      margin-top: 24px;
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--bg-chip);
+      border: 1px solid var(--border-chip);
+      border-radius: 30px;
+      padding: 7px 13px;
+      transition: border-color 150ms ease;
+    }
+
+    .command-chip:hover {
+      border-color: var(--border-hover);
+    }
+
+    .command-text {
+      font-family: 'Geist Mono', monospace;
+      font-size: 11px;
+      line-height: 14px;
+      font-weight: 400;
+      letter-spacing: 0;
+      color: var(--ink-primary);
+      user-select: all;
+    }
+
+    .copy-btn {
+      margin-left: 10px;
+      background-color: var(--ink-primary);
+      color: #ffffff;
+      border: none;
+      border-radius: 20px;
+      padding: 5px 10px;
+      font-family: 'Inter', sans-serif;
+      font-size: 11px;
+      line-height: 1;
+      font-weight: 400;
+      cursor: pointer;
+      transition: transform 120ms ease, opacity 120ms ease;
+    }
+
+    .copy-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* GitHub Pill */
+    .github-pill {
+      margin-top: 14px;
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--dark);
+      color: #ffffff;
+      border-radius: 30px;
+      padding: 10px 16px;
+      font-size: 11px;
+      line-height: 1;
+      font-weight: 500;
+      transition: transform 120ms ease;
+    }
+
+    .github-pill svg {
+      width: 13px;
+      height: 13px;
+      margin-right: 6px;
+      fill: currentColor;
+      transition: transform 160ms ease;
+    }
+
+    .github-pill:hover svg {
+      transform: translateY(-1px);
+    }
+
+    .github-pill:active {
+      transform: translateY(1px);
+    }
+
+    .github-pill--bordered {
+      margin-top: 13px;
+      border: 1px solid var(--ink-body);
+    }
+
+    /* Hero Painted Frame */
+    .hero-frame {
+      margin-top: 52px;
+      width: 100%;
+      height: 432px;
+      border-radius: 10px;
+      background-color: var(--bg-frame);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      clip-path: inset(100% 0 0 0 round 10px);
+      animation: uncoverFrame 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation-delay: 350ms;
+    }
+
+    @keyframes uncoverFrame {
+      to {
+        clip-path: inset(0 0 0 0 round 10px);
+      }
+    }
+
+    .hero-frame-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.04);
+      animation: settleBook 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation-delay: 350ms;
+      will-change: transform;
+    }
+
+    @keyframes settleBook {
+      to {
+        transform: scale(1);
+      }
+    }
+
+    /* Floating Toolbar */
+    .floating-toolbar {
+      position: relative;
+      z-index: 2;
+      width: 260px;
+      height: 42px;
+      background-color: #ffffff;
+      border-radius: 8px;
+      padding: 3px;
+      box-shadow: 0 4px 12px var(--ui-toolbar-shadow);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      opacity: 0;
+      transform: translateY(6px);
+      animation: toolbarAppear 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation-delay: 900ms;
+    }
+
+    @keyframes toolbarAppear {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .toolbar-label {
+      flex: 1;
+      padding-left: 7px;
+      font-size: 9px;
+      line-height: 1;
+      color: var(--accent-ask);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .toolbar-label strong {
+      font-weight: 500;
+      color: var(--accent-glint);
+    }
+
+    .toolbar-chip {
+      height: 24px;
+      padding: 0 5px;
+      border-radius: 4px;
+      background-color: var(--ui-chip);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8px;
+      line-height: 1;
+      color: var(--ink-panel);
+      white-space: nowrap;
+    }
+
+    .toolbar-chip--stop {
+      background-color: var(--ui-stop);
+    }
+
+    .toolbar-chip svg {
+      width: 10px;
+      height: 10px;
+      color: var(--ui-glyph);
+    }
+
+    /* Split Sections */
+    .split-section {
+      margin-top: 80px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 64px;
+      align-items: start;
+    }
+
+    .intro-section {
+      min-height: 290px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 20px;
+      line-height: 26px;
+      font-weight: 500;
+      letter-spacing: -0.35px;
+      color: var(--ink-primary);
+    }
+
+    .intro-lead {
+      margin: 0;
+      font-size: 20px;
+      line-height: 25px;
+      font-weight: 500;
+      letter-spacing: -0.35px;
+      color: var(--ink-primary);
+    }
+
+    .body-copy {
+      margin: 16px 0 0;
+      font-size: 14px;
+      line-height: 21px;
+      font-weight: 400;
+      letter-spacing: -0.14px;
+      color: var(--ink-body);
+    }
+
+    .body-copy + .body-copy {
+      margin-top: 18px;
+    }
+
+    .actions-copy {
+      max-width: 390px;
+    }
+
+    /* Grey Demonstration Panels */
+    .demo-panel {
+      background-color: var(--bg-panel);
+      border-radius: 10px;
+      padding: 48px;
+      min-height: 415px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .demo-panel--privacy {
+      min-height: 440px;
+    }
+
+    .panel-heading {
+      margin: 0;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 400;
+      color: var(--ink-panel);
+    }
+
+    .panel-body {
+      margin: 16px 0 0;
+      font-size: 12px;
+      line-height: 17px;
+      font-weight: 400;
+      color: var(--ink-body);
+    }
+
+    /* Miniature Popover (Actions) */
+    .popover-card,
+    .panel-shot {
+      margin-top: 22px;
+      width: 210px;
+      height: 146px;
+      background-color: #ffffff;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 8px 24px var(--ui-popover-shadow);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 250ms ease, transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .popover-card.is-visible,
+    .panel-shot.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .panel-shot {
+      width: 100%;
+      height: auto;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .panel-shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .popover-title {
+      margin: 0 0 10px;
+      font-size: 9px;
+      line-height: 1;
+      font-weight: 400;
+      color: var(--ink-panel);
+    }
+
+    .popover-radio-row {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      font-size: 10px;
+      line-height: 1;
+      color: var(--ink-panel);
+    }
+
+    .popover-radio-row + .popover-radio-row {
+      margin-top: 10px;
+      color: var(--ink-body);
+    }
+
+    .radio-lg {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .radio-lg--selected {
+      background-color: var(--dark);
+      box-shadow: inset 0 0 0 2.5px #ffffff;
+      border: 1px solid var(--dark);
+    }
+
+    .radio-lg--empty {
+      background-color: #ffffff;
+      border: 1px solid var(--border-empty-radio);
+    }
+
+    .popover-divider {
+      height: 1px;
+      background-color: var(--border-rule);
+      margin: 12px 0;
+    }
+
+    .popover-hint {
+      margin: 0;
+      font-size: 9px;
+      line-height: 1.25;
+      color: var(--ui-hint);
+    }
+
+    /* Miniature Settings Card */
+    .settings-card {
+      margin-top: 24px;
+      width: 280px;
+      height: 120px;
+      background-color: var(--ui-settings-bg);
+      border-radius: 6px;
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .settings-row {
+      background-color: #ffffff;
+      border-radius: 6px;
+      padding: 9px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      line-height: 1;
+      color: var(--ui-row-text);
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+
+    .settings-row.is-visible {
+      opacity: 1;
+    }
+
+    .radio-sm {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .radio-sm--selected {
+      background-color: var(--dark);
+      border: 1px solid var(--ui-radio-ring);
+    }
+
+    .radio-sm--empty {
+      background-color: #ffffff;
+      border: 1px solid var(--ui-radio-ring);
+    }
+
+    .settings-divider {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 4px;
+    }
+
+    .settings-divider::before,
+    .settings-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background-color: var(--ui-divider);
+    }
+
+    .settings-divider span {
+      font-size: 6px;
+      line-height: 1;
+      letter-spacing: 0.4px;
+      color: var(--ui-spaces);
+    }
+
+    /* Privacy Panel End */
+    .privacy-rule {
+      height: 1px;
+      background-color: var(--border-rule);
+      margin: 24px 0;
+    }
+
+    .privacy-dot {
+      text-align: center;
+      font-size: 20px;
+      line-height: 1;
+      color: var(--dark);
+    }
+
+    /* Installation */
+    .installation-section {
+      padding: 80px 0 100px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .installation-body {
+      margin: 20px 0 0;
+      max-width: 420px;
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--ink-body);
+    }
+
+    .install-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      opacity: 0;
+      transition: opacity 300ms ease;
+    }
+
+    .install-actions.is-visible {
+      opacity: 1;
+    }
+
+    /* Footer */
+    .site-footer {
+      padding: 10px 0 52px;
+      display: grid;
+      grid-template-columns: 52% 18% 18% 12%;
+      align-items: start;
+      font-size: 12px;
+      line-height: 22px;
+      color: var(--ink-footer);
+    }
+
+    .footer-col {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .footer-col--right {
+      align-items: flex-end;
+    }
+
+    .footer-link {
+      color: var(--ink-footer);
+      transition: color 150ms ease;
+    }
+
+    .footer-link:hover {
+      color: var(--ink-primary);
+    }
+
+    .back-to-top {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .back-to-top .arrow {
+      display: inline-block;
+      transition: transform 150ms ease;
+    }
+
+    .back-to-top:hover .arrow {
+      transform: translateY(-2px);
+    }
+
+    /* Responsive */
+    @media (max-width: 1080px) {
+      .container {
+        max-width: calc(100% - 48px);
+      }
+    }
+
+    @media (max-width: 760px) {
+      .container {
+        max-width: calc(100% - 40px);
+      }
+
+      .site-header {
+        height: auto;
+        min-height: 60px;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 14px 0;
+      }
+
+      .header-nav {
+        gap: 18px;
+      }
+
+      .hero {
+        padding-top: 72px;
+      }
+
+      .hero-headline {
+        font-size: 36px;
+        line-height: 40px;
+      }
+
+      .hero-lead {
+        font-size: 17px;
+        line-height: 24px;
+      }
+
+      .hero-frame {
+        height: max(220px, 48vw);
+      }
+
+      .floating-toolbar {
+        width: 220px;
+        height: 36px;
+      }
+
+      .split-section {
+        margin-top: 56px;
+        grid-template-columns: 1fr;
+        gap: 30px;
+      }
+
+      .intro-section {
+        min-height: 0;
+      }
+
+      .demo-panel,
+      .demo-panel--privacy {
+        padding: 32px 24px;
+        min-height: 0;
+      }
+
+      .panel-shot {
+        width: 100%;
+      }
+
+      .installation-section {
+        padding: 56px 0 72px;
+      }
+
+      .site-footer {
+        grid-template-columns: 1fr 1fr;
+        row-gap: 20px;
+      }
+
+      .footer-col--copyright {
+        grid-column: 1 / -1;
+      }
+
+      .footer-col--right {
+        align-items: flex-start;
+      }
+    }
+
+    /* Reduced Motion */
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      .line-inner,
+      .hero-fade,
+      .hero-frame,
+      .hero-frame-img {
+        animation: none !important;
+        transform: none !important;
+        opacity: 1 !important;
+        clip-path: none !important;
+      }
+
+      .floating-toolbar {
+        transform: none !important;
+        animation: fadeIn 150ms ease forwards;
+        animation-delay: 0ms;
+      }
+
+      .popover-card,
+      .panel-shot {
+        transform: none !important;
+        transition: opacity 150ms ease;
+      }
+
+      .settings-row,
+      .install-actions {
+        transition: opacity 150ms ease;
+      }
+
+      .github-pill:hover svg,
+      .github-pill:active,
+      .copy-btn:active,
+      .back-to-top:hover .arrow {
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body id="top">
+  <div class="container">
+    <header class="site-header">
+      <a href="#top" class="wordmark">Glint</a>
+      <nav class="header-nav" aria-label="Primary">
+        <a href="#how-it-works">About</a>
+        <a href="#actions">Actions</a>
+        <a href="https://github.com/bignosecss/glint" target="_blank" rel="noopener noreferrer">Repository</a>
+        <a href="#installation">Install</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1 class="hero-headline">
+          <span class="line-mask"><span class="line-inner">Select text. Get an answer.</span></span>
+          <span class="line-mask"><span class="line-inner">Anywhere on macOS.</span></span>
+        </h1>
+        <p class="hero-lead hero-fade">A ~950 KB Mac menu-bar app. Select text anywhere to translate, explain, correct, or hear it in a small floating panel.</p>
+
+        <div class="command-chip hero-fade">
+          <span class="command-text">make app &amp;&amp; make install</span>
+          <button type="button" class="copy-btn" data-copy="make app && make install">Copy</button>
+        </div>
+
+        <a href="https://github.com/bignosecss/glint" target="_blank" rel="noopener noreferrer" class="github-pill hero-fade">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 0.297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385 0.6 0.113 0.82-0.258 0.82-0.577 0-0.285-0.01-1.04-0.015-2.04-3.338 0.724-4.042-1.61-4.042-1.61-0.546-1.385-1.335-1.755-1.335-1.755-1.087-0.744 0.084-0.729 0.084-0.729 1.205 0.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495 0.998 0.108-0.776 0.417-1.305 0.76-1.605-2.665-0.3-5.466-1.332-5.466-5.93 0-1.31 0.465-2.38 1.235-3.22-0.135-0.303-0.54-1.523 0.105-3.176 0 0 1.005-0.322 3.3 1.23 0.96-0.267 1.98-0.399 3-0.405 1.02 0.006 2.04 0.138 3 0.405 2.28-1.552 3.285-1.23 3.285-1.23 0.645 1.653 0.24 2.873 0.12 3.176 0.765 0.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92 0.42 0.36 0.81 1.096 0.81 2.22 0 1.606-0.015 2.896-0.015 3.286 0 0.315 0.21 0.69 0.825 0.57 4.765-1.585 8.2-6.08 8.2-11.385 0-6.627-5.373-12-12-12z"/>
+          </svg>
+          <span>View on GitHub</span>
+        </a>
+
+        <div class="hero-frame" id="hero-frame">
+          <img
+            src="assets/hero.jpg"
+            alt="Painterly illustration of an open book on a stone ledge above a muted green valley."
+            class="hero-frame-img"
+            id="hero-book-img"
+            data-img="0"
+          >
+          <div class="floating-toolbar" role="region" aria-label="Glint selection toolbar">
+            <span class="toolbar-label"><strong>Glint</strong></span>
+            <span class="toolbar-chip">翻译</span>
+            <span class="toolbar-chip">解释</span>
+            <span class="toolbar-chip">朗读</span>
+            <span class="toolbar-chip">修正</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="split-section intro-section" id="how-it-works">
+        <div>
+          <h2 class="section-title">How Glint works</h2>
+        </div>
+        <div>
+          <p class="intro-lead">Glint lives in your menu bar with no Dock icon. Select text anywhere on the Mac, and a small floating panel appears with four actions.</p>
+          <p class="body-copy">翻译 translates, 解释 explains, and 修正 corrects the selection. 朗读 can use server TTS when it is configured, then fall back to the system voice if a request fails. Results stream into the panel as they arrive.</p>
+          <p class="body-copy">Replace-in-place writes a result back over the selection through the Accessibility API. The models run on your homelab through the gateway you configure. The Mac app is ~950 KB, with no Electron and no Dock icon.</p>
+        </div>
+      </section>
+
+      <section class="split-section" id="actions">
+        <div>
+          <h2 class="section-title">Actions</h2>
+          <p class="body-copy actions-copy">Glint ships with four actions. Use the floating panel or the global shortcuts: ⌃⌥T translate, ⌃⌥E explain, and ⌃⌥R read aloud; 修正 is available in the panel.</p>
+        </div>
+        <div class="demo-panel" id="actions-panel">
+          <h3 class="panel-heading">翻译</h3>
+          <p class="panel-body">Select text and press ⌃⌥T, or choose 翻译 from the panel. Tokens render as they arrive, and the result can be copied or written back over the selection.</p>
+          <div class="panel-shot" id="actions-popover">
+            <img src="assets/panel.png" alt="The Glint floating panel showing a completed translation alongside its controls.">
+          </div>
+        </div>
+      </section>
+
+      <section class="split-section" id="settings">
+        <div class="demo-panel" id="settings-panel">
+          <h3 class="panel-heading">Hotkeys</h3>
+          <p class="panel-body">Global shortcuts trigger the main actions from the current selection. The panel stays open after a result, so you can read or listen before replacing it.</p>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span>Translate&nbsp;&nbsp;⌃⌥T</span>
+              <span class="radio-sm radio-sm--selected" aria-hidden="true"></span>
+            </div>
+            <div class="settings-divider"><span>SHORTCUTS</span></div>
+            <div class="settings-row">
+              <span>Explain&nbsp;&nbsp;⌃⌥E</span>
+              <span class="radio-sm radio-sm--selected" aria-hidden="true"></span>
+            </div>
+            <div class="settings-row">
+              <span>Read aloud&nbsp;&nbsp;⌃⌥R</span>
+              <span class="radio-sm radio-sm--empty" aria-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <h2 class="section-title">Hotkeys</h2>
+          <p class="body-copy">⌃⌥T translates the selection, ⌃⌥E explains it, and ⌃⌥R reads it aloud. The 修正 action is available in the panel.</p>
+          <p class="body-copy">The panel can be moved by any blank part of its background. Close it with ✕, Esc, or a click outside.</p>
+        </div>
+      </section>
+
+      <section class="split-section" id="privacy">
+        <div>
+          <h2 class="section-title">Privacy</h2>
+          <p class="body-copy">Glint sends only the text you select. Secure text fields are never read, including before the clipboard fallback path. It never reads keystrokes or screen content.</p>
+        </div>
+        <div class="demo-panel demo-panel--privacy">
+          <h3 class="panel-heading">A narrow boundary</h3>
+          <p class="panel-body">The clipboard fallback is off by default. If you enable it for apps that do not expose their selection, Glint snapshots and restores your clipboard afterwards.</p>
+          <div class="privacy-rule"></div>
+          <div class="privacy-dot" aria-hidden="true">●</div>
+        </div>
+      </section>
+
+      <section class="installation-section" id="installation">
+        <h2 class="section-title">Installation</h2>
+        <p class="installation-body">On a Mac with the Swift toolchain, build and install Glint with the same targets documented in the repository. The bundle is installed to ~/Applications.</p>
+        <div class="install-actions" id="install-actions">
+          <div class="command-chip">
+            <span class="command-text">make app &amp;&amp; make install</span>
+            <button type="button" class="copy-btn" data-copy="make app && make install">Copy</button>
+          </div>
+          <a href="https://github.com/bignosecss/glint" target="_blank" rel="noopener noreferrer" class="github-pill github-pill--bordered">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 0.297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385 0.6 0.113 0.82-0.258 0.82-0.577 0-0.285-0.01-1.04-0.015-2.04-3.338 0.724-4.042-1.61-4.042-1.61-0.546-1.385-1.335-1.755-1.335-1.755-1.087-0.744 0.084-0.729 0.084-0.729 1.205 0.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495 0.998 0.108-0.776 0.417-1.305 0.76-1.605-2.665-0.3-5.466-1.332-5.466-5.93 0-1.31 0.465-2.38 1.235-3.22-0.135-0.303-0.54-1.523 0.105-3.176 0 0 1.005-0.322 3.3 1.23 0.96-0.267 1.98-0.399 3-0.405 1.02 0.006 2.04 0.138 3 0.405 2.28-1.552 3.285-1.23 3.285-1.23 0.645 1.653 0.24 2.873 0.12 3.176 0.765 0.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92 0.42 0.36 0.81 1.096 0.81 2.22 0 1.606-0.015 2.896-0.015 3.286 0 0.315 0.21 0.69 0.825 0.57 4.765-1.585 8.2-6.08 8.2-11.385 0-6.627-5.373-12-12-12z"/>
+            </svg>
+            <span>View on GitHub</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-col footer-col--copyright">
+        <span>© 2026 Glint. Built for focused reading.</span>
+      </div>
+      <div class="footer-col">
+        <a href="#how-it-works" class="footer-link">About</a>
+        <a href="#actions" class="footer-link">Actions</a>
+      </div>
+      <div class="footer-col">
+        <a href="https://github.com/bignosecss/glint" target="_blank" rel="noopener noreferrer" class="footer-link">Repository</a>
+        <a href="#installation" class="footer-link">Install</a>
+      </div>
+      <div class="footer-col footer-col--right">
+        <a href="#top" class="footer-link back-to-top">Back to top <span class="arrow">↑</span></a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // Copy buttons
+      document.querySelectorAll('.copy-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const text = btn.getAttribute('data-copy') || '';
+          const original = btn.textContent;
+
+          function showCopied() {
+            btn.textContent = 'Copied';
+            setTimeout(function () {
+              btn.textContent = original;
+            }, 1200);
+          }
+
+          function fallbackCopy() {
+            const field = document.createElement('textarea');
+            field.value = text;
+            field.setAttribute('readonly', '');
+            field.style.position = 'fixed';
+            field.style.opacity = '0';
+            document.body.appendChild(field);
+            field.select();
+            const copied = document.execCommand('copy');
+            document.body.removeChild(field);
+            if (copied) showCopied();
+          }
+
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(showCopied).catch(fallbackCopy);
+          } else {
+            fallbackCopy();
+          }
+        });
+      });
+
+      // Scroll reveals
+      const actionsPanel = document.getElementById('actions-panel');
+      const actionsPopover = document.getElementById('actions-popover');
+      const settingsPanel = document.getElementById('settings-panel');
+      const settingsRows = document.querySelectorAll('#settings-panel .settings-row');
+      const installActions = document.getElementById('install-actions');
+
+      if (prefersReducedMotion || !('IntersectionObserver' in window)) {
+        if (actionsPopover) actionsPopover.classList.add('is-visible');
+        settingsRows.forEach(function (row) { row.classList.add('is-visible'); });
+        if (installActions) installActions.classList.add('is-visible');
+      } else {
+        const observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            if (entry.target === actionsPanel && actionsPopover) {
+              setTimeout(function () {
+                actionsPopover.classList.add('is-visible');
+              }, 200);
+              observer.unobserve(entry.target);
+            } else if (entry.target === settingsPanel) {
+              settingsRows.forEach(function (row, idx) {
+                setTimeout(function () {
+                  row.classList.add('is-visible');
+                }, idx * 60);
+              });
+              observer.unobserve(entry.target);
+            } else if (entry.target === installActions) {
+              installActions.classList.add('is-visible');
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.25 });
+
+        if (actionsPanel) observer.observe(actionsPanel);
+        if (settingsPanel) observer.observe(settingsPanel);
+        if (installActions) observer.observe(installActions);
+      }
+
+      // Subtle parallax on hero book illustration (~90% of page scroll speed)
+      if (!prefersReducedMotion) {
+        const heroFrame = document.getElementById('hero-frame');
+        const bookImg = document.getElementById('hero-book-img');
+        let ticking = false;
+
+        function updateParallax() {
+          ticking = false;
+          if (!heroFrame || !bookImg) return;
+          const rect = heroFrame.getBoundingClientRect();
+          if (rect.bottom < 0 || rect.top > window.innerHeight) return;
+          const offset = window.scrollY * 0.1;
+          bookImg.style.transform = 'translateY(' + offset.toFixed(1) + 'px)';
+        }
+
+        window.addEventListener('scroll', function () {
+          if (!ticking) {
+            window.requestAnimationFrame(updateParallax);
+            ticking = true;
+          }
+        }, { passive: true });
+      }
+    })();
+  </script>
+</body>
+</html>
