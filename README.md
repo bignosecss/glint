@@ -123,7 +123,7 @@ tts/                    Kokoro TTS wrapper (OpenAI speech shape, Chinese G2P)
 scripts/                deploy, rollback, smoke, wait-ready, fetch-model, pin, docs-check, app bundling, uitest, version
 observability/          Prometheus scrape config
 docs/                   architecture, runbook, decisions
-landing/                static landing page (one HTML page, local assets, screenshots)
+landing/                static landing page (one HTML page, local assets, screenshots); published at https://bignosecss.github.io/glint/
 ```
 
 ## Operating it
