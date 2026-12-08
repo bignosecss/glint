@@ -378,3 +378,24 @@ hand: present a panel, switch Spaces, then open Mission Control.
 instead of carrying a stale window along. A user who changes Space while a
 result is showing needs to present again (or switch back). That matches what
 the panel is: an annotation on a selection in one desktop.
+
+## 0023 — Back returns from a result to the action toolbar
+
+**Context.** A result header had no way back to the action chips. Seeing a
+translation and then wanting an explanation meant re-selecting the text or
+pressing a hot key. The replace slot looked like the obvious place for a back
+control, but it is the only write-back path for 修正 (decision 0021);
+repurposing it would leave corrected text copy-only.
+
+**Decision.** The result header starts with a `chevron.left` control named
+"返回操作", before the title. `PanelModel.back()` cancels any stream, stops
+speech, clears the result and returns to `.idle` with the same `selection`, so
+the chips can run another action without a re-read. It reuses
+`PanelHeightState.present()` to shrink the window to the compact height rather
+than inheriting the result's. The replace control keeps its slot in the action
+cluster. Back is not shown in the permission notice: that state has no
+selection to act on, so there is no toolbar to return to.
+
+**Trade.** Going back discards the result; `重新生成` is the control for
+keeping the same action and asking again. A user cannot go back and forward to
+compare two results — each action starts a fresh stream.

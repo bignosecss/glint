@@ -9,8 +9,10 @@ with the actions 翻译, 解释, 朗读, 修正, and 关闭.
 - `toolbar-auto` appears after a mouse-up when auto-show is on.
 - `toolbar-manual` opens from the status item menu actions without a click on
   the selection.
-- `toolbar-result` swaps chips for a result header with 复制, 替换, 朗读,
-  重新生成, and 关闭.
+- `toolbar-result` swaps chips for a result header with 返回操作, 复制, 替换,
+  朗读, 重新生成, and 关闭.
+- `toolbar-back` returns from a result to the action chips with the same
+  selection, cancelling a stream and restoring the compact height.
 - `toolbar-represent` returns to the compact height after a result is closed.
 - `toolbar-stub-banner` labels stub-provider text as placeholder content.
 
@@ -39,6 +41,10 @@ Preconditions:
   the result height. In the same uitest run, expect
   `re-presented toolbar is compact` with the measured heights in the detail
   field.
+- **Back to the actions.** After a result, 返回操作 must return to the chips
+  with the same selection. Expect `back returns to the action toolbar`,
+  `back restores the compact height`, `back shows the action chips`, and
+  `back keeps the selection usable`.
 - **Live selection entry.** A real text view selection must raise the toolbar.
   Expect `AX reads a live selection` and `toolbar appears for a selection`.
 - **Mouse-up entry.** A stray mouse-up over a selection must open the chips.

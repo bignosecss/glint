@@ -150,6 +150,16 @@ struct PanelView: View {
 
     private var resultHeader: some View {
         HStack(spacing: 8) {
+            // Navigation stays at the leading edge, before the title: it
+            // returns to the action toolbar rather than acting on the result.
+            // The replace control keeps its slot in the action cluster, so
+            // write-back survives the trip.
+            if !model.needsPermission {
+                GlassIconButton(symbol: "chevron.left", help: "返回操作") {
+                    model.back()
+                }
+            }
+
             Text(model.needsPermission ? "需要权限" : model.action.title)
                 .font(.system(size: 12, weight: .semibold))
 
