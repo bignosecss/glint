@@ -19,7 +19,8 @@ runs a ~950 KB menu bar app with no Electron, no cache, and no Dock icon.
 ## What works today
 
 - **Selection toolbar** — select text in any app, a glass panel appears above it
-  with 翻译 / 解释 / 朗读 / 修正.
+  with 翻译 / 解释 / 朗读 / 修正. After a result, the leading ← returns to
+  those actions with the same selection, so another action needs no re-select.
 - **Movable** — drag the panel by any blank part of its background (padding,
   gaps between buttons); buttons and selectable text keep their clicks.
 - **Hot keys** — `⌃⌥T` translate, `⌃⌥E` explain, `⌃⌥R` read aloud.

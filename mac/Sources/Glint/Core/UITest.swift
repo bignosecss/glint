@@ -159,6 +159,36 @@ enum UITest {
         check("explain finished", explained, "phase=\(model.phase)")
         check("explain produced text", !model.result.isEmpty, String(model.result.prefix(60)))
 
+        // 5b. Back returns to the action toolbar with the same selection. The
+        // result is dropped, and the panel shrinks back to the chips instead
+        // of keeping the result's height.
+        if await pressWhenReady("返回操作") != nil {
+            await settle(0.5)
+            check("back returns to the action toolbar", !model.hasResult, "phase=\(model.phase)")
+            check("back clears the result text", model.result.isEmpty, String(model.result.prefix(40)))
+            check(
+                "back restores the compact height",
+                abs(panel.frame.height - toolbarHeight) <= 2,
+                "\(Int(panel.frame.height)) vs \(Int(toolbarHeight))"
+            )
+            let chips = AXDriver.titles()
+            check(
+                "back shows the action chips",
+                chips.contains { $0.contains("翻译") } && chips.contains { $0.contains("修正") },
+                chips.joined(separator: " · ")
+            )
+            // The same selection must still run an action after the trip.
+            _ = await pressWhenReady("翻译")
+            let reran = await waitUntil(60) {
+                if case .done = model.phase { return true }
+                if case .failed = model.phase { return true }
+                return false
+            }
+            check("back keeps the selection usable", reran, "phase=\(model.phase)")
+        } else {
+            check("pressed 返回操作", false, "button not found")
+        }
+
         // 6. Hammer the main action: five clicks, fast. A blocking resize or a
         // deadlock would show up as a gap in the heartbeat.
         model.presentToolbar(for: selection)

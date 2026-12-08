@@ -168,6 +168,25 @@ final class PanelModel {
         run(action)
     }
 
+    /// The result header's back control: drop the result and return to the
+    /// action toolbar with the same selection, so another action can run
+    /// without re-selecting. Cancelling first matters while a stream is still
+    /// arriving; otherwise its remaining deltas would refill `result` after
+    /// the toolbar reappears.
+    func back() {
+        task?.cancel()
+        task = nil
+        speech.stop()
+        phase = .idle
+        needsPermission = false
+        errorText = nil
+        result = ""
+        lastLatencyMS = nil
+        didReplace = false
+        height.present()
+        requestResize?()
+    }
+
     func speakSelection() {
         speech.speak(selection, settings: settings, client: settings.client())
     }
