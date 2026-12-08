@@ -4,13 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Glint — Selection Toolbar for macOS</title>
+  <link rel="preload" href="assets/fonts/inter-500.woff2" as="font" type="font/woff2" crossorigin>
   <style>
     @font-face {
       font-family: 'Geist Mono';
       font-style: normal;
       font-weight: 400;
       font-display: swap;
-      src: url('assets/fonts/geist-mono-400.ttf') format('truetype');
+      src: url('assets/fonts/geist-mono-400.woff2') format('woff2');
     }
 
     @font-face {
@@ -18,7 +19,7 @@
       font-style: normal;
       font-weight: 400;
       font-display: swap;
-      src: url('assets/fonts/inter-400.ttf') format('truetype');
+      src: url('assets/fonts/inter-400.woff2') format('woff2');
     }
 
     @font-face {
@@ -26,7 +27,7 @@
       font-style: normal;
       font-weight: 500;
       font-display: swap;
-      src: url('assets/fonts/inter-500.ttf') format('truetype');
+      src: url('assets/fonts/inter-500.woff2') format('woff2');
     }
 
     @font-face {
@@ -34,7 +35,18 @@
       font-style: normal;
       font-weight: 600;
       font-display: swap;
-      src: url('assets/fonts/inter-600.ttf') format('truetype');
+      src: url('assets/fonts/inter-600.woff2') format('woff2');
+    }
+
+    /* Metrics match Inter at the values below so the swap from the fallback
+       cannot reflow text; see the font notes in landing/README.md. */
+    @font-face {
+      font-family: 'Inter Fallback';
+      src: local('Arial'), local('Liberation Sans'), local('Helvetica Neue');
+      ascent-override: 90.08%;
+      descent-override: 22.43%;
+      line-gap-override: 0%;
+      size-adjust: 107.54%;
     }
 
     :root {
@@ -76,7 +88,7 @@
       padding: 0;
       background-color: var(--bg-page);
       color: var(--ink-body);
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 14px;
       line-height: 21px;
       letter-spacing: -0.14px;
@@ -222,7 +234,7 @@
       border: none;
       border-radius: 20px;
       padding: 5px 10px;
-      font-family: 'Inter', sans-serif;
+      font-family: 'Inter', 'Inter Fallback', sans-serif;
       font-size: 11px;
       line-height: 1;
       font-weight: 400;
