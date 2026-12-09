@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: SettingsWindowController?
     private var autoShowItem: NSMenuItem?
     private var permissionItem: NSMenuItem?
+    private var themeObserver: NSObjectProtocol?
 
     // MARK: - Lifecycle
 
@@ -63,19 +64,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_: Notification) {
         monitor.stop()
         panelModel.stopSpeaking()
+        if let themeObserver {
+            DistributedNotificationCenter.default.removeObserver(themeObserver)
+        }
     }
 
     // MARK: - Status item
 
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = item
+        updateStatusIcon()
         if let button = item.button {
-            button.image = NSImage(
-                systemSymbolName: "character.book.closed",
-                accessibilityDescription: "Glint"
-            )
-            button.image?.isTemplate = true
             button.toolTip = "Glint · 选中文字后按 ⌃⌥T"
+        }
+        // A colour mark cannot be a template image: light and dark menu bars
+        // need different ink. Swap the asset when the system theme changes.
+        themeObserver = DistributedNotificationCenter.default.addObserver(
+            forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateStatusIcon() }
         }
 
         let menu = NSMenu()
@@ -102,7 +112,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(menuItem("退出 Glint", #selector(quit), "q"))
 
         item.menu = menu
-        statusItem = item
+    }
+
+    private func updateStatusIcon() {
+        guard let button = statusItem?.button else { return }
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let name = isDark ? "MenuBarIconDark" : "MenuBarIconLight"
+        if let icon = NSImage(named: name) {
+            icon.isTemplate = false
+            icon.size = NSSize(width: 18, height: 18)
+            icon.accessibilityDescription = "Glint"
+            button.image = icon
+        } else {
+            button.image = NSImage(
+                systemSymbolName: "character.book.closed",
+                accessibilityDescription: "Glint"
+            )
+            button.image?.isTemplate = true
+        }
     }
 
     private func menuItem(_ title: String, _ action: Selector, _ key: String?) -> NSMenuItem {

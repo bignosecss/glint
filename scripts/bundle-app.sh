@@ -14,6 +14,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Glint" "$APP/Contents/MacOS/Glint"
 cp "$ROOT/mac/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/mac/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/mac/Resources/MenuBarIconLight.png" "$APP/Contents/Resources/MenuBarIconLight.png"
+cp "$ROOT/mac/Resources/MenuBarIconLight@2x.png" "$APP/Contents/Resources/MenuBarIconLight@2x.png"
+cp "$ROOT/mac/Resources/MenuBarIconDark.png" "$APP/Contents/Resources/MenuBarIconDark.png"
+cp "$ROOT/mac/Resources/MenuBarIconDark@2x.png" "$APP/Contents/Resources/MenuBarIconDark@2x.png"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # The bundle names the commit it was built from, so the About row cannot claim
