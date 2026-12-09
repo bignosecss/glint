@@ -61,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_: Notification) {
+        updateStatusIcon()
+    }
+
     func applicationWillTerminate(_: Notification) {
         monitor.stop()
         panelModel.stopSpeaking()
@@ -114,9 +118,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
     }
 
+    func menuWillOpen(_: NSMenu) {
+        updateStatusIcon()
+    }
+
     private func updateStatusIcon() {
         guard let button = statusItem?.button else { return }
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // The menu bar can be vibrant-dark even when the app is aqua (a dark
+        // wallpaper in Light mode). The button's appearance is the one that
+        // matches what the icon is drawn on; NSApp's is not.
+        let isDark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let name = isDark ? "MenuBarIconDark" : "MenuBarIconLight"
         if let icon = NSImage(named: name) {
             icon.isTemplate = false
