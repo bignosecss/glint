@@ -60,6 +60,7 @@ the Docker and macOS rows depend on the machine.
 | `compose.yaml` / `compose.gpu.yaml` | how the stack runs; ports and env wiring |
 | `scripts/` | deploy, rollback, smoke, wait-ready, fetch-model, pin, bundle-app, uitest, docs-check, version |
 | `docs/` | ARCHITECTURE (why/shape), RUNBOOK (operations), DECISIONS (choices); `docs/audit/` holds dated drift audits |
+| `docs/architecture/` | the living isometric architecture diagram: drawing source, self-contained page, exports; the drawing-to-module map and regenerate commands are in its README; published with the landing page at https://bignosecss.github.io/glint/architecture.html |
 | `.agents/skills/` | agent verification skills — read before verifying |
 
 When you change one side, move the others in the same commit:
@@ -138,6 +139,10 @@ For pstack runs, the Opening a PR, Babysit, and Shipping playbooks drive steps
 
 - `README.md` = how-to. `docs/ARCHITECTURE.md` = explanation (shape, contract,
   failure behaviour). `docs/RUNBOOK.md` = operations. `docs/DECISIONS.md` = why.
+- The living architecture diagram (`docs/architecture/`) follows the same rule:
+  when a port, route, module or the shape in `docs/ARCHITECTURE.md` changes,
+  check its mapping table and regenerate (commands in
+  `docs/architecture/README.md`).
 - Behaviour change ⇒ the matching doc moves in the same commit.
   `make docs-check` is the gate: run it before finishing any change to
   README, docs/, Makefile, gateway routes/schemas, compose files, config knobs

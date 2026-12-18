@@ -1,6 +1,7 @@
-# Publishes landing/ to GitHub Pages. The repo is public, so Pages is free.
-# The page is plain HTML with relative asset paths, so it needs no build step;
-# uploading the directory as-is also works under the project subpath (/glint/).
+# Publishes the landing page and the architecture docs page to GitHub Pages.
+# The repo is public, so Pages is free. Both pages are plain HTML with relative
+# asset paths, so they need no build step; the staged directory also works
+# under the project subpath (/glint/).
 name: Pages
 
 on:
@@ -8,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'landing/**'
+      - 'docs/architecture/index.html'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -33,10 +35,16 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload landing page
+      - name: Stage site
+        run: |
+          mkdir -p _site
+          cp -R landing/. _site/
+          cp docs/architecture/index.html _site/architecture.html
+
+      - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: landing
+          path: _site
 
       - name: Deploy
         id: deployment
