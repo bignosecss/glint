@@ -1,0 +1,16 @@
+{
+  "basename": "glint-architecture",
+  "width": 1440,
+  "height": 973,
+  "frame": {
+    "width": 1440,
+    "height": 1080,
+    "top": 53
+  },
+  "gif": {
+    "width": 960,
+    "height": 648
+  },
+  "sourceHash": "a3b86f63e3916ba1",
+  "video": true
+}

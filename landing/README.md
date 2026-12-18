@@ -1,7 +1,9 @@
 # Landing page
 
 Static page published to GitHub Pages from this directory by
-`.github/workflows/pages.yml`.
+`.github/workflows/pages.yml`. The same workflow stages
+`docs/architecture/index.html` next to it as `/architecture.html`, so the
+interactive architecture diagram ships with the landing page.
 
 ## Fonts
 

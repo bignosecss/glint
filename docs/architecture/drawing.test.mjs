@@ -1,0 +1,411 @@
+// Generic gates for an architecture drawing. Run: node --test docs/architecture/drawing.test.mjs
+//
+// These tests depend only on the drawing.mjs contract:
+//   WIDTH, HEIGHT, DURATION, FPS, HOLD_TIME, TOKENS, SVG_TITLE, SVG_DESC, svgForFrame(t, {theme}),
+//   labelSpans()
+// Optional: BASENAME, TOKENS_SOURCE ("bdesign" | "project"), PAGE.
+// Append project-specific invariants (seat order, hold-state content, label geometry) at the end;
+// keep every generic gate below intact.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import * as D from "./drawing.mjs";
+import { BDESIGN_TOKENS, TOKEN_ROLES, tokenGates } from "./tokens.mjs";
+import { exportNames, frameSize, gifSize, GIF_FPS, toolPath } from "./spec.mjs";
+
+const {
+  DURATION,
+  FPS,
+  HEIGHT,
+  HOLD_TIME,
+  SVG_DESC,
+  SVG_TITLE,
+  TOKENS,
+  WIDTH,
+  svgForFrame,
+} = D;
+const BASENAME = D.BASENAME || "architecture";
+const NAMES = exportNames(BASENAME);
+const TOKEN_SOURCE = D.TOKENS_SOURCE || "bdesign";
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, "..", "..");
+const EXPORTS = join(HERE, "exports");
+const FFMPEG = toolPath("FFMPEG_PATH", ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"], "ffmpeg");
+const FFPROBE = toolPath("FFPROBE_PATH", ["/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe"], "ffprobe");
+const FRAME = frameSize(WIDTH, HEIGHT);
+const GIF = gifSize(WIDTH, HEIGHT);
+const count = (s, re) => (s.match(re) || []).length;
+const xml = (s) =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const frames = Math.round(DURATION * FPS);
+const gifFrames = Math.round(DURATION * GIF_FPS);
+// render.mjs writes this hash into exports/manifest.json so stale or stills-only exports fail.
+const sourceHash = () => {
+  const hash = createHash("sha256");
+  for (const file of ["isometric.mjs", "tokens.mjs", "drawing.mjs"]) {
+    hash.update(readFileSync(join(HERE, file)));
+  }
+  return hash.digest("hex").slice(0, 16);
+};
+
+test("drawing.mjs exports the contract", () => {
+  for (const [name, value] of Object.entries({ WIDTH, HEIGHT, DURATION, FPS, HOLD_TIME })) {
+    assert.ok(Number.isFinite(value) && value > 0, `${name} is a positive number`);
+  }
+  assert.ok(HOLD_TIME < DURATION, "HOLD_TIME sits inside the loop");
+  assert.ok(Number.isInteger(frames), "DURATION * FPS is an integer frame count");
+  assert.equal(WIDTH % 2, 0, "WIDTH must be even for H.264 yuv420p");
+  assert.equal(typeof SVG_TITLE, "string");
+  assert.equal(typeof SVG_DESC, "string");
+  assert.ok(SVG_TITLE.length > 0 && SVG_DESC.length > 0);
+  for (const theme of ["light", "dark"]) {
+    assert.ok(TOKENS[theme], `TOKENS.${theme}`);
+    for (const role of TOKEN_ROLES) assert.equal(typeof TOKENS[theme][role], "string", `${theme}.${role}`);
+  }
+  assert.equal(typeof svgForFrame, "function");
+  assert.equal(typeof D.labelSpans, "function", "export labelSpans() (return [] for a label-free drawing)");
+  assert.ok(TOKEN_SOURCE === "bdesign" || TOKEN_SOURCE === "project", `TOKENS_SOURCE must be "bdesign" or "project" (got ${TOKEN_SOURCE})`);
+  // pure + interleaved calls: repeated arguments give identical bytes and do not leak state
+  const first = svgForFrame(HOLD_TIME);
+  const other = svgForFrame(1.25, { theme: "dark" });
+  assert.equal(first, svgForFrame(HOLD_TIME), "svgForFrame(hold) is pure");
+  assert.equal(other, svgForFrame(1.25, { theme: "dark" }), "svgForFrame(t, {theme}) is pure");
+  assert.equal(first, svgForFrame(HOLD_TIME), "interleaved calls do not leak state");
+});
+
+test("every frame is well-formed, accessible and keeps one stroke width", () => {
+  for (let i = 0; i <= frames; i++) {
+    const t = i / FPS;
+    const svg = svgForFrame(t);
+    assert.doesNotMatch(svg, /NaN|undefined|Infinity/, `t=${t}`);
+    assert.equal(count(svg, /stroke-width:/g), 1, `one stroke width declaration at t=${t}`);
+    assert.match(svg, /stroke-width: 1\.5;/);
+    assert.match(svg, new RegExp(`viewBox="0 0 ${WIDTH} ${HEIGHT}"`));
+    assert.match(svg, new RegExp(`width="${WIDTH}" height="${HEIGHT}"`));
+    assert.match(svg, /^<svg[^>]*role="img"[^>]*aria-labelledby="arch-title arch-desc"/);
+    assert.ok(svg.includes(`<title id="arch-title">${xml(SVG_TITLE)}</title>`));
+    assert.ok(svg.includes(`<desc id="arch-desc">${xml(SVG_DESC)}</desc>`));
+    assert.match(svg, /\.iso \{ [^}]*color-scheme: light dark/);
+    // every rule in the SVG stylesheet is scoped under .iso so it cannot leak into a host page
+    const style = svg.slice(svg.indexOf("<style>") + 7, svg.indexOf("</style>"));
+    for (const selector of style.match(/^ {2}[^{@\n][^{]*\{/gm) || []) {
+      assert.match(selector, /^ {2}\.iso[ .\[{:]/m, `scoped selector: ${selector.trim()}`);
+    }
+    const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length, "ids are unique");
+    for (const ref of [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1])) {
+      assert.ok(ids.includes(ref), `url(#${ref}) resolves at t=${t}`);
+    }
+  }
+  assert.match(svgForFrame(HOLD_TIME, { theme: "dark" }), /^<svg[^>]*data-theme="dark"/);
+  assert.match(svgForFrame(HOLD_TIME, { theme: "light" }), /^<svg[^>]*data-theme="light"/);
+  assert.doesNotMatch(svgForFrame(HOLD_TIME), /^<svg[^>]*data-theme=/);
+});
+
+test("loop seam: first, wrap and last frames are identical", () => {
+  const first = svgForFrame(0);
+  assert.equal(first, svgForFrame(DURATION));
+  assert.equal(first, svgForFrame((frames - 1) / FPS));
+});
+
+test("idle frame carries no accent; hold frame differs and shows the final state", () => {
+  const idle = svgForFrame(0);
+  const idleBody = idle.slice(idle.indexOf("</style>"));
+  assert.equal(count(idle, /class="accent-fill"/g), 0, "idle has no accent-fill");
+  assert.equal(count(idle, /class="accent-soft"/g), 0, "idle has no accent-soft");
+  assert.doesNotMatch(idleBody, /(fill|stroke)\s*[:=]\s*["']?var\(--iso-accent\)/);
+  for (const m of idleBody.matchAll(/var\(--iso-accent\)\s+([0-9.]+)%/g)) {
+    assert.equal(Number(m[1]), 0, "idle accent mix is 0%");
+  }
+  const hold = svgForFrame(HOLD_TIME);
+  assert.notEqual(hold, idle, "hold frame differs from idle");
+  const holdBody = hold.slice(hold.indexOf("</style>"));
+  assert.match(
+    holdBody,
+    /class="accent-(fill|soft)"|var\(--iso-accent\)\s+[1-9]/,
+    "hold frame carries accent on data-driven parts",
+  );
+});
+
+test("labels fit the frame, never overlap, and no leader crosses another label", () => {
+  const spans = D.labelSpans();
+  assert.ok(Array.isArray(spans), "labelSpans() returns an array");
+  for (const s of spans) {
+    assert.ok(s.left >= 12 && s.right <= WIDTH - 12, `${s.name} inside frame`);
+    assert.ok(s.right > s.left, `${s.name} span has width`);
+    assert.ok(Number.isFinite(s.ax), `${s.name} has an anchor x`);
+  }
+  const tierRank = { A: 1, B: 2, C: 3 };
+  const rank = (tier) => tierRank[tier] || 1;
+  const tiers = [...new Set(spans.map((s) => s.tier || "A"))];
+  for (const tier of tiers) {
+    const row = spans.filter((s) => (s.tier || "A") === tier).sort((a, b) => a.ax - b.ax);
+    for (let i = 1; i < row.length; i++) {
+      assert.ok(row[i].left >= row[i - 1].right + 6, `${row[i - 1].name} | ${row[i].name}`);
+    }
+  }
+  // A tier-A leader stops above row A; a tier-B leader passes through rows B and A.
+  for (const leader of spans) {
+    const own = rank(leader.tier || "A");
+    for (const other of spans) {
+      if (other === leader || rank(other.tier || "A") > own) continue;
+      assert.ok(
+        leader.ax <= other.left - 4 || leader.ax >= other.right + 4,
+        `${leader.name} leader (x=${leader.ax.toFixed(1)}) crosses ${other.name} text [${other.left.toFixed(0)}, ${other.right.toFixed(0)}]`,
+      );
+    }
+  }
+});
+
+test("role colours meet their contrast floors and shade top-lightest in both themes", () => {
+  assert.deepEqual(tokenGates(TOKENS), []);
+  assert.ok(TOKEN_SOURCE === "bdesign" || TOKEN_SOURCE === "project", `TOKENS_SOURCE must be "bdesign" or "project" (got ${TOKEN_SOURCE})`);
+  if (TOKEN_SOURCE === "bdesign") {
+    assert.deepEqual(TOKENS, BDESIGN_TOKENS, "default path must keep the bdesign tokens");
+  } else {
+    const designPath = join(REPO, "DESIGN.md");
+    if (existsSync(designPath)) {
+      // Only the fenced YAML token blocks count as the source of truth (prose may quote hexes too).
+      const design = readFileSync(designPath, "utf8");
+      const yaml = (design.match(/```yaml[\s\S]*?```/g) || []).join("\n");
+      for (const theme of ["light", "dark"]) {
+        for (const key of ["page", "surface", "ink", "accent", "name", "file"]) {
+          assert.ok(yaml.includes(TOKENS[theme][key]), `${theme}.${key} = ${TOKENS[theme][key]} is in DESIGN.md`);
+        }
+      }
+    }
+  }
+});
+
+test("index.html is self-contained, theme-aware, motion-aware and fresh", () => {
+  const html = readFileSync(join(HERE, "index.html"), "utf8");
+  assert.match(html, /<meta name="color-scheme" content="light dark"/);
+  assert.match(html, /prefers-reduced-motion: reduce/);
+  assert.match(html, /data-theme-choice="auto"/);
+  assert.match(html, /data-theme-choice="light"/);
+  assert.match(html, /data-theme-choice="dark"/);
+  assert.match(html, /id="play" hidden/);
+  assert.ok(html.includes(SVG_DESC), "the drawing's description is in the page");
+  assert.match(html, /function svgForFrame\(/);
+  assert.doesNotMatch(html, /import\s.*from\s+["']\.\//, "no external module imports");
+  const withoutXmlns = html.replaceAll('xmlns="http://www.w3.org/2000/svg"', "");
+  assert.doesNotMatch(withoutXmlns, /https?:\/\//, "no network references");
+  // the page's token snapshot comes from TOKENS
+  const root = html.slice(html.indexOf(":root {"), html.indexOf("}", html.indexOf(":root {")));
+  assert.match(root, /color-scheme: light dark/);
+  for (const theme of ["light", "dark"]) {
+    for (const role of ["page", "surface", "ink", "accent", "name", "edge"]) {
+      assert.ok(
+        root.toLowerCase().includes(TOKENS[theme][role].toLowerCase()),
+        `:root snapshot includes ${theme}.${role} (${TOKENS[theme][role]})`,
+      );
+    }
+  }
+  assert.ok(statSync(join(HERE, "index.html")).size > 10000, "bundle is inlined");
+  try {
+    execFileSync(process.execPath, [join(HERE, "build-page.mjs"), "--check"], { stdio: "pipe" });
+  } catch (error) {
+    assert.fail(`index.html is stale — run node docs/architecture/build-page.mjs\n${error.stderr}`);
+  }
+});
+
+test("exports: PNG stills, standalone SVG, MP4 loops and GIF loops match the spec", () => {
+  const dims = (file) => {
+    const b = readFileSync(join(EXPORTS, file));
+    assert.equal(b.subarray(1, 4).toString(), "PNG");
+    return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  };
+  assert.deepEqual(dims(NAMES.png("light", 1)), [WIDTH, HEIGHT]);
+  assert.deepEqual(dims(NAMES.png("dark", 1)), [WIDTH, HEIGHT]);
+  assert.deepEqual(dims(NAMES.png("light", 2)), [WIDTH * 2, HEIGHT * 2]);
+  assert.deepEqual(dims(NAMES.png("dark", 2)), [WIDTH * 2, HEIGHT * 2]);
+  const gifDims = (file) => {
+    const b = readFileSync(join(EXPORTS, file));
+    assert.equal(b.subarray(0, 6).toString(), "GIF89a");
+    return [b.readUInt16LE(6), b.readUInt16LE(8)];
+  };
+  assert.deepEqual(gifDims(NAMES.gif("light")), [GIF.width, GIF.height]);
+  assert.deepEqual(gifDims(NAMES.gif("dark")), [GIF.width, GIF.height]);
+  const svg = readFileSync(join(EXPORTS, NAMES.svg), "utf8");
+  assert.match(svg, /class="iso"/);
+  assert.match(svg, /^<svg[^>]*role="img"/);
+  assert.ok(svg.includes(xml(SVG_DESC)));
+  assert.doesNotMatch(svg, /^<svg[^>]*data-theme=/, "standalone svg follows the system scheme");
+  assert.equal(svg.trim(), svgForFrame(HOLD_TIME).trim(), "exported svg is the hold frame");
+
+  const manifest = JSON.parse(readFileSync(join(EXPORTS, "manifest.json"), "utf8"));
+  assert.equal(manifest.sourceHash, sourceHash(), "exports match the current drawing source — rerun render.mjs");
+  assert.equal(manifest.video, true, "full video exports are required — run render.mjs without --stills-only");
+  assert.equal(manifest.basename, BASENAME);
+
+  for (const theme of ["light", "dark"]) {
+    const mp4 = join(EXPORTS, NAMES.mp4(theme));
+    assert.ok(existsSync(mp4), `missing ${NAMES.mp4(theme)}`);
+    const probe = JSON.parse(
+      execFileSync(FFPROBE, [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-count_frames",
+        "-show_entries",
+        "stream=codec_name,width,height,pix_fmt,r_frame_rate,nb_read_frames:format=duration",
+        "-of",
+        "json",
+        mp4,
+      ]).toString(),
+    );
+    const s = probe.streams[0];
+    assert.equal(s.codec_name, "h264");
+    assert.equal(s.width, WIDTH);
+    assert.equal(s.height, FRAME.height);
+    assert.equal(s.pix_fmt, "yuv420p");
+    assert.equal(s.r_frame_rate, `${FPS}/1`);
+    assert.equal(Number(s.nb_read_frames), frames);
+    assert.ok(Math.abs(Number(probe.format.duration) - DURATION) <= 0.02);
+    const mp4Bytes = readFileSync(mp4);
+    const moov = mp4Bytes.indexOf("moov");
+    const mdat = mp4Bytes.indexOf("mdat");
+    assert.ok(moov > 0 && mdat > 0 && moov < mdat, `${theme} mp4 is faststart (moov before mdat)`);
+    // first and last frames are the same idle drawing (loop), and the middle differs
+    const gray = (n) =>
+      execFileSync(FFMPEG, [
+        "-v",
+        "error",
+        "-i",
+        mp4,
+        "-vf",
+        `select=eq(n\\,${n}),scale=180:135`,
+        "-fps_mode",
+        "passthrough",
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "-",
+      ]);
+    const mad = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+    const f0 = gray(0);
+    const fMid = gray(Math.min(frames - 1, Math.round(DURATION * 0.3 * FPS)));
+    const fHold = gray(Math.min(frames - 1, Math.round(HOLD_TIME * FPS)));
+    const fLast = gray(frames - 1);
+    assert.ok(mad(f0, fLast) <= 0.6, `${theme} loop seam`);
+    assert.ok(mad(f0, fMid) > 0.15, `${theme} animates before the hold`);
+    assert.ok(mad(f0, fHold) > 0.15, `${theme} hold state differs from idle`);
+    const gifPath = join(EXPORTS, NAMES.gif(theme));
+    const gifProbe = JSON.parse(
+      execFileSync(FFPROBE, [
+        "-v",
+        "error",
+        "-count_frames",
+        "-show_entries",
+        "stream=width,height,nb_read_frames:format=duration",
+        "-of",
+        "json",
+        gifPath,
+      ]).toString(),
+    );
+    assert.equal(Number(gifProbe.streams[0].width), GIF.width);
+    assert.equal(Number(gifProbe.streams[0].height), GIF.height);
+    assert.equal(Number(gifProbe.streams[0].nb_read_frames), gifFrames);
+    assert.ok(Math.abs(Number(gifProbe.format.duration) - DURATION) <= 0.02);
+    const gifBytes = readFileSync(gifPath);
+    const netscape = gifBytes.indexOf(Buffer.from("NETSCAPE2.0"));
+    assert.ok(netscape > 0, `${theme} gif has a loop extension`);
+    assert.equal(gifBytes[netscape + 11], 3);
+    assert.equal(gifBytes[netscape + 12], 1);
+    assert.equal(gifBytes[netscape + 13], 0, `${theme} gif loops forever`);
+    assert.equal(gifBytes[netscape + 14], 0);
+    assert.ok(gifBytes[10] & 0x80, `${theme} gif has a global colour table`);
+    const holdGifFrame = Math.min(gifFrames - 1, Math.round(HOLD_TIME * GIF_FPS));
+    const rawGif = execFileSync(
+      FFMPEG,
+      [
+        "-v",
+        "error",
+        "-i",
+        gifPath,
+        "-vf",
+        `select=eq(n\\,${holdGifFrame})`,
+        "-fps_mode",
+        "passthrough",
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+      ],
+      { maxBuffer: 64 * 1024 * 1024 },
+    );
+    const gifColors = new Set();
+    for (let i = 0; i + 2 < rawGif.length; i += 3) {
+      gifColors.add((rawGif[i] << 16) | (rawGif[i + 1] << 8) | rawGif[i + 2]);
+    }
+    assert.ok(gifColors.size <= 96, `${theme} gif hold frame uses ≤96 colours (got ${gifColors.size})`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Project invariants — append tests for this drawing below (hold-state content, seat order,
+// timeline states, label/leader geometry). Keep the generic gates above intact.
+// ---------------------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------------------
+// Glint invariants: hold state, timeline order, bars, labels.
+// ---------------------------------------------------------------------------------------------
+test("glint hold frame carries the full path; idle and post-reset stay quiet", () => {
+  const idle = svgForFrame(0);
+  assert.equal(count(idle, /class="accent-fill"/g), 0);
+  assert.equal(count(idle, /class="accent-soft"/g), 0);
+  assert.equal(count(idle, /var\(--iso-accent\) 100\.0%/g), 0);
+
+  const hold = svgForFrame(HOLD_TIME);
+  assert.equal(count(hold, /class="accent-fill"/g), 9, "8 parked flow pips + completion light");
+  assert.equal(count(hold, /class="accent-soft"/g), 2, "translate + read keys");
+  assert.equal(count(hold, /var\(--iso-accent\) 100\.0%/g), 4, "gateway, llama, tts, Prometheus lights");
+  for (const name of [
+    "Glint.app · macOS",
+    "gateway · FastAPI :8787",
+    "llama.cpp :8080",
+    "Prometheus :9090",
+    "tts :8000 · optional",
+    "GGUF model",
+  ]) {
+    assert.ok(hold.includes(`>${name}</text>`), name);
+  }
+  assert.ok(D.barSeats(HOLD_TIME).every((s) => s === 1), "bars seated in the hold");
+
+  const after = svgForFrame(9.2);
+  assert.equal(count(after, /class="accent-fill"/g), 0);
+  assert.equal(count(after, /class="accent-soft"/g), 0);
+  assert.equal(count(after, /var\(--iso-accent\) 100\.0%/g), 0);
+});
+
+test("glint timeline: pips travel in order, fan turns, bars rise reading order and sink in reverse", () => {
+  assert.equal(count(svgForFrame(0.2), /class="accent-fill"/g), 0, "idle has no pips");
+  assert.equal(count(svgForFrame(0.75), /class="accent-fill"/g), 1, "translate request pip travels");
+  assert.notEqual(svgForFrame(1.5), svgForFrame(1.7), "llama.cpp fan rotates");
+  assert.equal(count(svgForFrame(2.0), /var\(--iso-accent\) 100\.0%/g), 2, "gateway + llama lights on");
+  assert.equal(count(svgForFrame(2.0), /class="accent-soft"/g), 1, "only translate key active");
+  assert.equal(count(svgForFrame(4.6), /var\(--iso-accent\) 100\.0%/g), 4, "tts + Prometheus lights on");
+
+  const rising = D.barSeats(4.1); // 50 ms after the first bar starts
+  assert.ok(rising[0] > rising[1] && rising[1] > 0, "bars rise left to right");
+  assert.ok(rising.slice(2).every((s) => s === 0), "30 ms apart: the third has not started");
+  const sinking = D.barSeats(8.05);
+  assert.ok(sinking[3] < sinking[2] && sinking[2] < 0.999 && sinking[0] === 1, "bars sink in reverse");
+});
+
+test("glint labels: six callouts, two tiers, measured spans inside the frame", () => {
+  const spans = D.labelSpans();
+  assert.equal(spans.length, 6);
+  assert.deepEqual(spans.map((s) => s.tier).sort(), ["A", "A", "A", "B", "B", "B"]);
+});

@@ -14,6 +14,14 @@ The Mac app knows only the gateway's own API. The gateway knows only two
 provider protocols. The model server knows nothing about Glint. That is what
 makes "rollback" and "swap the model" ordinary operations rather than rewrites.
 
+The same shape is also drawn as a living isometric diagram in `docs/architecture/`:
+the self-contained page `docs/architecture/index.html` plays a 10 s loop (Auto /
+Light / Dark, Pause, reduced motion), with light and dark stills, MP4 and GIF
+exports in `docs/architecture/exports/`. `docs/architecture/README.md` maps each
+part of the drawing to the module it stands for and lists the regenerate
+commands. The page is published at
+https://bignosecss.github.io/glint/architecture.html.
+
 ## Why a gateway at all
 
 It would be possible to point the app straight at `llama-server`. The gateway
