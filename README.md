@@ -14,6 +14,13 @@ runs a ~950 KB menu bar app with no Electron, no cache, and no Dock icon.
                                               └─────────────────────────────────┘
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/exports/glint-architecture-loop-dark.gif" />
+  <img src="docs/architecture/exports/glint-architecture-loop-light.gif" width="880" alt="Animated isometric architecture diagram of Glint: Glint.app reads the selection and calls the FastAPI gateway on port 8787; the gateway streams chat from llama.cpp on port 8080 with its GGUF model, speaks through optional tts on port 8000, and Prometheus on port 9090 scrapes metrics." />
+</picture>
+
+_How Glint works — a 10 s loop. [Interactive page](docs/architecture/index.html) (Auto / Light / Dark, pause, reduced motion) · [light MP4](docs/architecture/exports/glint-architecture-light.mp4) · [dark MP4](docs/architecture/exports/glint-architecture-dark.mp4) · [how the drawing is made](docs/architecture/README.md)._
+
 ![the floating panel](docs/panel.png)
 
 ## What works today
