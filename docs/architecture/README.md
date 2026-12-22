@@ -6,7 +6,7 @@ An isometric technical drawing of how Glint works. Every point comes from `k.iso
 - **[`index.html`](./index.html)** — self-contained page (no network, inline module) that plays the
   10 s loop, follows `prefers-color-scheme`, has an Auto / Light / Dark override and a Pause
   control, and shows the final state immediately under `prefers-reduced-motion: reduce`. Published
-  at https://bignosecss.github.io/glint/architecture.html (staged by `.github/workflows/pages.yml`).
+  at https://glint.bignose.xyz/architecture.html (staged and published by `scripts/deploy-docs.sh`).
 - **[`exports/`](./exports)** — `glint-architecture.svg` (static final state; follows the system
   scheme and `color-scheme`), `glint-architecture-{light,dark}.png` (@1x + @2x),
   `glint-architecture-{light,dark}.mp4` (1440×1080, 30 fps, 10 s, H.264, +faststart),

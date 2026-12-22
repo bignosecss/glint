@@ -399,3 +399,28 @@ selection to act on, so there is no toolbar to return to.
 **Trade.** Going back discards the result; `重新生成` is the control for
 keeping the same action and asking again. A user cannot go back and forward to
 compare two results — each action starts a fresh stream.
+
+## 0024 — The docs site is served from seoul-derp, not GitHub Pages
+
+**Context.** The landing page and the architecture page were published by
+the GitHub Pages workflow to `https://bignosecss.github.io/glint/`. The
+public repo stays public as source, but the docs site belongs on our own
+Seoul server beside `derp.bignose.xyz` and `bdesign.bignose.xyz`, behind the
+same nginx and ACME setup, so the site is not tied to GitHub Pages
+availability or configuration.
+
+**Decision.** The Pages workflow is removed and `make deploy-docs`
+(`scripts/deploy-docs.sh`) stages `landing/` (minus its README) plus
+`docs/architecture/index.html` as `/architecture.html`, streams the staged
+directory over SSH, swaps it into `/var/www/glint` atomically, and checks the
+live pages match the staged bytes. nginx serves `glint.bignose.xyz` from that
+directory with the same TLS, headers and cache rules as the other static site;
+the server's existing ACME client issues and renews the certificate from the
+shared `/var/www/letsencrypt` webroot. The repository homepage points at
+`https://glint.bignose.xyz/`.
+
+**Trade.** Publishing is a manual command from a machine with SSH access to
+seoul-derp instead of a push-triggered workflow, and the server has no rsync, so
+the script ships a tar stream over SSH. In exchange the site uses no
+GitHub-specific hosting, no deploy keys live in GitHub secrets, and the server
+gains only a static directory and one nginx server block.

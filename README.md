@@ -19,7 +19,7 @@ runs a ~950 KB menu bar app with no Electron, no cache, and no Dock icon.
   <img src="docs/architecture/exports/glint-architecture-loop-light.gif" width="880" alt="Animated isometric architecture diagram of Glint: Glint.app reads the selection and calls the FastAPI gateway on port 8787; the gateway streams chat from llama.cpp on port 8080 with its GGUF model, speaks through optional tts on port 8000, and Prometheus on port 9090 scrapes metrics." />
 </picture>
 
-_How Glint works — a 10 s loop. [Interactive page](https://bignosecss.github.io/glint/architecture.html) (Auto / Light / Dark, pause, reduced motion) · [light MP4](docs/architecture/exports/glint-architecture-light.mp4) · [dark MP4](docs/architecture/exports/glint-architecture-dark.mp4) · [how the drawing is made](docs/architecture/README.md)._
+_How Glint works — a 10 s loop. [Interactive page](https://glint.bignose.xyz/architecture.html) (Auto / Light / Dark, pause, reduced motion) · [light MP4](docs/architecture/exports/glint-architecture-light.mp4) · [dark MP4](docs/architecture/exports/glint-architecture-dark.mp4) · [how the drawing is made](docs/architecture/README.md)._
 
 ![the floating panel](docs/panel.png)
 
@@ -128,11 +128,11 @@ compose.gpu.yaml        GPU override for llama.cpp
 gateway/                FastAPI service: adapters, prompts, streaming, metrics
 mac/                    SwiftPM app: selection, panel, settings
 tts/                    Kokoro TTS wrapper (OpenAI speech shape, Chinese G2P)
-scripts/                deploy, rollback, smoke, wait-ready, fetch-model, pin, docs-check, app bundling, uitest, version
+scripts/                deploy, rollback, deploy-docs, smoke, wait-ready, fetch-model, pin, docs-check, app bundling, uitest, version
 observability/          Prometheus scrape config
 docs/                   architecture, runbook, decisions
 docs/architecture/      living isometric architecture diagram: drawing source, self-contained page, exports
-landing/                static landing page (one HTML page, local assets, screenshots) and the architecture page; published at https://bignosecss.github.io/glint/
+landing/                static landing page (one HTML page, local assets, screenshots) and the architecture page; published at https://glint.bignose.xyz/ by `make deploy-docs`
 ```
 
 ## Operating it
@@ -142,6 +142,7 @@ landing/                static landing page (one HTML page, local assets, screen
 | `make check` | lint + tests + docs-check (what CI should run) |
 | `make test-swift` | run the Mac app's regression properties (macOS + Swift, no Xcode) |
 | `make docs-check` | assert README/docs claims (paths, ports, routes, make targets, env vars) against the tree; read-only | |
+| `make deploy-docs` | stage the landing + architecture pages and publish them to https://glint.bignose.xyz/ on seoul-derp over SSH; verifies the live bytes |
 | `make version` | print the git-derived build identity deploy and the app bundle embed |
 | `make up-models` | start gateway + model server, wait for readiness |
 | `make deploy` | build an image tagged with the git revision, deploy, smoke-test, rotate rollback state |

@@ -26,6 +26,7 @@ read `.env`, so copy `.env.example` to `.env` and set `GLINT_AUTH_TOKEN` first.
 |---|---|---|---|---|
 | `make check` | lint + tests + docs-check all pass; the pre-push bar | uv installed; nothing else | < 1 min | any machine |
 | `make docs-check` | mechanically checkable doc claims (targets, paths, routes, ports, env vars) match the tree | none | seconds | any machine |
+| `make deploy-docs` | landing + architecture page staged, published to https://glint.bignose.xyz/ on seoul-derp, and the live bytes match the stage | SSH access to seoul-derp (key-only) | seconds | any machine with SSH |
 | `make version` | prints the git-derived build identity (`git describe`) that deploy and the app bundle embed | none | instant | any machine |
 | `make test` | gateway pytest suite, including the regression properties, is green | uv | seconds | any machine |
 | `make test-swift` | the Mac app's regression properties (placement, retries, secure fields, proxy, speech) pass | macOS + Swift toolchain (Command Line Tools is enough) | first compile ~1 min | macOS only |
@@ -58,9 +59,9 @@ the Docker and macOS rows depend on the machine.
 | `mac/Sources/Glint/` | selection (AX), panel UI, APIClient, speech, settings |
 | `tts/` | the optional TTS service |
 | `compose.yaml` / `compose.gpu.yaml` | how the stack runs; ports and env wiring |
-| `scripts/` | deploy, rollback, smoke, wait-ready, fetch-model, pin, bundle-app, uitest, docs-check, version |
+| `scripts/` | deploy, rollback, deploy-docs, smoke, wait-ready, fetch-model, pin, bundle-app, uitest, docs-check, version |
 | `docs/` | ARCHITECTURE (why/shape), RUNBOOK (operations), DECISIONS (choices); `docs/audit/` holds dated drift audits |
-| `docs/architecture/` | the living isometric architecture diagram: drawing source, self-contained page, exports; the drawing-to-module map and regenerate commands are in its README; published with the landing page at https://bignosecss.github.io/glint/architecture.html |
+| `docs/architecture/` | the living isometric architecture diagram: drawing source, self-contained page, exports; the drawing-to-module map and regenerate commands are in its README; published with the landing page at https://glint.bignose.xyz/architecture.html |
 | `.agents/skills/` | agent verification skills — read before verifying |
 
 When you change one side, move the others in the same commit:
