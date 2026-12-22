@@ -41,6 +41,23 @@ run an image other than the one just built. After `up`, it asserts that the
 running gateway's image ID matches that image and fails the deploy otherwise.
 Do not set those three in `.env`; the state file owns them.
 
+## Docs site
+
+The landing page and the interactive architecture page are published at
+https://glint.bignose.xyz/ on seoul-derp, not on GitHub Pages. `make deploy-docs`
+runs `scripts/deploy-docs.sh`: it stages `landing/` (minus `landing/README.md`)
+and copies `docs/architecture/index.html` to `/architecture.html`, streams the
+staged directory over SSH, swaps it into `/var/www/glint`, and checks that the
+live pages match the staged bytes. `./scripts/deploy-docs.sh --dry-run` lists
+the staged files without touching the server.
+
+On seoul-derp the site is a plain nginx server block,
+`/etc/nginx/conf.d/glint.bignose.xyz.conf`, with the certificate at
+`/etc/nginx/ssl/glint.bignose.xyz.{fullchain.pem,key}`. acme.sh issues and
+renews it from the `/var/www/letsencrypt` webroot (the same cron and webroot as
+`derp.bignose.xyz` and `bdesign.bignose.xyz`). Only nginx's 80 and 443 are
+public; the deploy needs nothing beyond the existing SSH access.
+
 ## Releasing
 
 A release is an annotated tag on a commit proven on the real targets, not a

@@ -20,7 +20,7 @@ Light / Dark, Pause, reduced motion), with light and dark stills, MP4 and GIF
 exports in `docs/architecture/exports/`. `docs/architecture/README.md` maps each
 part of the drawing to the module it stands for and lists the regenerate
 commands. The page is published at
-https://bignosecss.github.io/glint/architecture.html.
+https://glint.bignose.xyz/architecture.html.
 
 ## Why a gateway at all
 

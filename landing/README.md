@@ -1,9 +1,10 @@
 # Landing page
 
-Static page published to GitHub Pages from this directory by
-`.github/workflows/pages.yml`. The same workflow stages
+Static page published to https://glint.bignose.xyz/ from this directory by
+`scripts/deploy-docs.sh` (`make deploy-docs`). The same script stages
 `docs/architecture/index.html` next to it as `/architecture.html`, so the
-interactive architecture diagram ships with the landing page.
+interactive architecture diagram ships with the landing page. This README is
+not published.
 
 ## Fonts
 
